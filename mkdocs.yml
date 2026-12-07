@@ -2,7 +2,7 @@
 # Copyright 2026 CAP Authors
 #
 # mkdocs-material configuration for the CAP documentation site
-# (https://cap-protocol.dev — pending). Bilingual EN/JA from Day 1.
+# (https://cap-protocol.dev — pending).
 #
 # Build:    mkdocs build
 # Serve:    mkdocs serve
@@ -50,35 +50,10 @@ extra:
     - name: English
       link: /
       lang: en
-    - name: 日本語
-      link: /ja/
-      lang: ja
   generator: false
 
 plugins:
   - search
-  - i18n:
-      docs_structure: folder
-      reconfigure_material: true
-      languages:
-        - locale: en
-          default: true
-          name: English
-          build: true
-        - locale: ja
-          name: 日本語
-          build: true
-          nav_translations:
-            "Home": "ホーム"
-            "Core Specification": "コア仕様"
-            "Domain Packs": "ドメインパック"
-            "Construction": "建設"
-            "SDKs": "SDK"
-            "Conformance": "適合性"
-            "ADRs": "ADR"
-            "RFCs": "RFC"
-            "Quickstart": "クイックスタート"
-            "ISO Mapping": "ISO マッピング"
 
 markdown_extensions:
   - admonition

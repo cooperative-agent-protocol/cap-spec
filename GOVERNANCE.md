@@ -7,32 +7,32 @@ Copyright 2026 CAP Authors
 
 ## Versioning Policy
 
-CAP はセマンティックバージョニング（SemVer）に従う。
+CAP follows Semantic Versioning (SemVer) — see [ADR-008](docs/adr/008-versioning.md) for full details:
 
-- **v0.x.y**: インキュベーション段階。破壊的変更が入りうる。
-- **v1.0.0**: 安定版。破壊的変更は次のメジャーバージョンまで行わない。
+- **v0.x.y**: Incubation stage. Within `cap.v0`, wire changes remain additive-only; breaking package revisions require advancing the proto major package.
+- **v1.0.0**: Stable release. No breaking changes are permitted until the next major version.
 
-### Proto バージョニング
+### Proto Versioning
 
-- パッケージ名にバージョンを含める: `cap.v0`, `cap.v1`
-- 新バージョンは新パッケージとして追加し、旧バージョンは deprecation 期間を経て削除する
-- `buf breaking` による破壊的変更検出を CI で必須とする
+- Include the major version in the package path: `cap.v0`, `cap.v1`.
+- Introduce breaking major versions as new packages while retaining the previous package through its deprecation window before removal.
+- CI enforces breaking-change detection via `buf breaking`.
 
 ## Branch Policy
 
 | Branch | Purpose |
 |--------|---------|
-| `main` | 最新の安定版。直接 push は禁止。 |
-| `dev` | 開発ブランチ。feature ブランチからの PR をマージする。 |
-| `feature/*` | 機能開発。`dev` からブランチし、PR で `dev` にマージ。 |
-| `release/v*` | リリース準備。`dev` からブランチし、テスト後 `main` にマージ。 |
+| `main` | Latest verified baseline. Direct pushes are prohibited. |
+| `dev` | Integration branch receiving pull requests from feature branches. |
+| `feature/*` | Feature development. Branched from `dev` and merged back via pull request. |
+| `release/v*` | Release preparation. Branched from `dev` and merged into `main` after verification. |
 
 ## Decision Process
 
-- 設計上の重要な決定は **ADR (Architecture Decision Record)** として `docs/adr/` に記録する
-- ADR の追加・変更は PR を通じてレビューを受ける
-- プロトコルの破壊的変更は RFC プロセス（将来導入予定）を経る
+- Record significant architectural decisions as **ADRs (Architecture Decision Records)** in `docs/adr/`.
+- All ADR additions and updates undergo pull request review.
+- Substantial protocol additions, Domain Packs, and breaking changes follow the [RFC process](rfcs/README.md).
 
 ## Code of Conduct
 
-全コントリビュータは相互に敬意を持ち、建設的な議論を行うこと。
+All contributors are expected to engage respectfully and constructively in accordance with the project's [Code of Conduct](CODE_OF_CONDUCT.md).

@@ -115,7 +115,7 @@ message MeanFieldForecast {
 message CommonNoise {
   string noise_type = 1;  // "weather", "visibility", "ground_condition", "human_activity"
   double intensity = 2;   // [0, 1]
-  string description = 3; // Human-readable, e.g. "降雨により視界不良"
+  string description = 3; // Human-readable, e.g. "Reduced visibility due to heavy rain"
 }
 
 // ─── Agent Intent (for structured dialogue) ─────────────────────────

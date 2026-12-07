@@ -11,62 +11,59 @@ Accepted
 
 ## Context
 
-これまでの CAP 参照実装は平文通信（`grpc.insecure_channel`）で動作しており、
-認証・認可・暗号化の仕組みが存在しない。研究デモとしては十分だが、本仕様書では
-外部実装者が安全な CAP 実装を構築できるレベルのセキュリティ要件を定義する必要がある。
+Early CAP prototypes communicated over plaintext channels (`grpc.insecure_channel`) without authentication, authorization, or transport encryption. While acceptable for isolated laboratory simulation, the normative CAP specification must define concrete security requirements so independent implementers can deploy hardened multi-machine coordination systems in real industrial environments.
 
-建設現場の通信には以下の脅威が存在する:
+Field networks face the following STRIDE threat categories:
 
-- **なりすまし**: 不正なデバイスが Machine Agent を偽装し、虚偽の ProgressEvent を送信
-- **改ざん**: WorkOrder のパラメータ（掘削座標、搬出先）が通信中に書き換えられる
-- **否認**: Machine Agent が LocalDecision を実行した後に「承認されていなかった」と主張
-- **情報漏洩**: Heartbeat（位置、燃料残量）や GoalSpec（工事計画）の傍受
-- **DoS**: 大量の偽 Heartbeat によるサーバ過負荷
-- **権限昇格**: Observer ロールのクライアントが WorkOrder を発行
+- **Spoofing**: An unauthorized device impersonates a Machine Agent and injects fabricated `ProgressEvent` or telemetry frames.
+- **Tampering**: `WorkOrder` parameters (e.g., target excavation coordinates or dump destinations) are modified in transit.
+- **Repudiation**: A Machine Agent executes a `LocalDecision` and later denies having acted without authorization.
+- **Information Disclosure**: Eavesdropping exposes `Heartbeat` telemetry (coordinates, fuel levels) or site work plans (`GoalSpec`).
+- **Denial of Service (DoS)**: Floods of forged `Heartbeat` frames exhaust Site Agent resources.
+- **Elevation of Privilege**: A read-only `observer` client issues `WorkOrder` or `ModeCommand` messages.
 
 ## Decision
 
-### 1. 暗号化: TLS 1.3 必須
+### 1. Transport Encryption: TLS 1.3 Mandatory
 
-すべての CAP 通信は TLS 1.3 以上で暗号化しなければならない（MUST）。
-平文通信は開発・テスト環境でのみ許容される（MAY）。
+All production CAP communication channels MUST be encrypted using TLS 1.3 or higher. Plaintext channels MAY be permitted strictly in isolated local development and test environments.
 
-### 2. 認証: mTLS for Machine-to-Site, JWT for Human-to-Platform
+### 2. Authentication: mTLS for Machine-to-Site, JWT for Human-to-Platform
 
-| 通信パス | 認証方式 | 根拠 |
-|---------|---------|------|
-| Machine Agent ↔ Site Agent (gRPC) | mTLS | 各建機に固有のクライアント証明書を発行。自動化された通信であり、トークン管理より証明書が適切 |
-| Machine Agent ↔ Site Agent (MQTT) | TLS + username/password or client certificate | MQTT ブローカーの認証機能を活用 |
-| 運用コンソール ↔ Dashboard (WebSocket) | JWT (Bearer token) | 人間ユーザーの認証。OAuth 2.0 / OIDC との統合を想定 |
-| External API | JWT (Bearer token) | 外部システム連携 |
+| Communication Path | Authentication Mechanism | Rationale |
+|--------------------|--------------------------|-----------|
+| Machine Agent ↔ Site Agent (gRPC) | mTLS | Issues a unique X.509 client certificate per machine; machine-to-machine links favor hardware-backed certificates over bearer tokens |
+| Machine Agent ↔ Site Agent (MQTT) | TLS + client certificate (or broker credentials) | Leverages standard MQTT broker TLS client authentication and topic ACLs |
+| Operator Console ↔ Dashboard (WebSocket) | JWT (Bearer token) | Authenticates human operators via standard OAuth 2.0 / OIDC identity providers |
+| External API | JWT (Bearer token) | Authenticates third-party fleet or enterprise integrations |
 
-### 3. 認可: ロールベースアクセス制御 (RBAC)
+### 3. Authorization: Role-Based Access Control (RBAC)
 
-| ロール | 許可される操作 |
-|-------|-------------|
-| `site_admin` | 全操作。WorkOrder 発行、ModeCommand（AUTONOMY への遷移含む）、ユーザー管理 |
-| `operator` | WorkOrder 発行、ModeCommand（AUTONOMY 以外）、HandoverEvent 応答、ダッシュボード閲覧 |
-| `machine_agent` | CapabilityManifest 送信、Heartbeat 送信、WorkOrderAck、ProgressEvent、FaultEvent、HandoverEvent、SafetyEvent、AgentDialogue、EntityStateUpdate |
-| `observer` | 読み取りのみ。ダッシュボード閲覧、Audit 参照 |
+| Role | Permitted Operations |
+|------|----------------------|
+| `site_admin` | Full administrative access: issue `WorkOrder`, issue `ModeCommand` (including transitions into `AUTONOMY`), manage roles and users |
+| `operator` | Issue `WorkOrder`, issue `ModeCommand` (excluding transitions into full `AUTONOMY`), respond to `HandoverEvent`, view dashboards |
+| `machine_agent` | Send `CapabilityManifest`, `Heartbeat`, `WorkOrderAck`, `ProgressEvent`, `FaultEvent`, `HandoverEvent`, `SafetyEvent`, `AgentDialogue`, `EntityStateUpdate`, and `AuthorityFrame` gate messages |
+| `observer` | Read-only access: view dashboards and inspect audit logs |
 
-CapFrame body type ごとに送信可能なロールを定義し、認可違反時は `CapError(3006, AUTHORIZATION_DENIED)` を返す。
+Permitted sender roles are enforced per `CapFrame` payload type; any unauthorized request MUST be rejected with `CapError(3006, AUTHORIZATION_DENIED)`.
 
-### 4. 証明書管理
+### 4. Certificate Management
 
-- サイト CA（認証局）は Site Agent デプロイ時に生成
-- 各 Machine Agent にクライアント証明書を発行（machine_id と紐付け）
-- 証明書有効期間: 実装定義（推奨 1 年、現場配備期間に合わせる）
-- 証明書失効: CRL または OCSP による失効チェック
+- A dedicated Site CA (Certificate Authority) is provisioned when deploying the Site Agent.
+- Each Machine Agent receives a unique client certificate bound to its `machine_id`.
+- Certificate validity period: implementation-defined (recommended: 1 year or aligned with site deployment duration).
+- Certificate revocation: enforced via CRL or OCSP stapling/checks.
 
-### 5. Audit との統合
+### 5. Audit Trail Integration
 
-- すべての認可判定は `AuditEvent` に記録
-- `DialogueProvenance` の `agent_id` は mTLS 証明書の CN と一致しなければならない
-- `plan_hash` による操作のトレーサビリティは既存の仕組みを活用
+- Every authorization decision (grant or denial) MUST be recorded as an `AuditEvent`.
+- `DialogueProvenance.agent_id` MUST match the authenticated mTLS certificate Common Name (CN) / SAN identity.
+- End-to-end operational traceability reuses the `plan_hash` digest chain across `MessageHeader` frames.
 
 ## Consequences
 
-- 参照実装に TLS/mTLS サポートを追加する必要がある
-- 本 ADR は仕様定義のみ。参照実装は引き続き insecure_channel を使用可能（テスト環境）
-- MQTT ブローカー（mosquitto）の ACL 設定が必要になる
-- JWT 発行サーバーの設計は実装側（運用コンソールを持つレイヤー）の範囲
+- Production reference deployments must enable TLS 1.3 / mTLS transport credentials.
+- This ADR establishes the normative specification; local automated test harnesses may continue using `insecure_channel` when explicitly configured for testing.
+- MQTT deployments require corresponding broker ACL rules (e.g., Mosquitto ACLs binding client CNs to machine topics).
+- JWT issuer / OIDC identity provider deployment belongs to the operator platform layer hosting the operator console.

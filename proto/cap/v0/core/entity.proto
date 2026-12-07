@@ -21,7 +21,7 @@ option java_package = "io.cap.v0";
 message EntityDescriptor {
   string entity_id       = 1;  // Globally unique, e.g. "zone_B3", "excavator-01"
   string entity_type     = 2;  // "zone", "machine", "material", "load_point", "route"
-  string canonical_name  = 3;  // Human-readable name, e.g. "B3区画", "バックホウ1号機"
+  string canonical_name  = 3;  // Human-readable name, e.g. "Zone B3", "Excavator #1"
 
   // Typed properties (machine-queryable)
   repeated EntityProperty properties = 4;

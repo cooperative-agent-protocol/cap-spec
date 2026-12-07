@@ -5,27 +5,35 @@ Copyright 2026 CAP Authors
 
 # CAP RFCs — Request for Comments
 
-> CAP (Cooperative Agent Protocol) の重要な変更を提案・議論・記録するためのプロセス。
+> Process for proposing, discussing, and recording substantive changes to the Cooperative Agent Protocol (CAP).
 
-## When to write an RFC
+## Active & Historical RFCs
 
-通常の bug fix / doc tweak / refactor は GitHub Pull Request だけで OK。RFC が必要なのは
-以下のような **意味論的にコミュニティへの影響がある変更**:
+| RFC | Title | Status |
+|-----|-------|--------|
+| [RFC-0001](./RFC-0001-domain-extensible-action-contract.md) | Domain-extensible action contract (typed skill params via `Any`) | Draft |
+| [RFC-0002](./RFC-0002-fleet-member-pose-uncertainty.md) | Fleet member pose uncertainty and heading reference | Proposed |
+| [RFC-0003](./RFC-0003-occupancy-gated-reservation.md) | Occupancy-gated reservation: entry permits, custody and vacancy | Superseded by [RFC-0004](./RFC-0004-authority-kernel.md) |
+| [RFC-0004](./RFC-0004-authority-kernel.md) | Authority kernel: leased, custodial authority over cells of space | Proposed |
 
-- 新しい message 型・field・enum value の追加 (proto schema 拡張)
-- 既存 field の deprecation / removal
-- 新しい state machine 遷移
-- transport profile の追加 (gRPC / MQTT 以外)
-- security model の変更
-- conformance Level の追加・変更
-- 新しい **Domain Pack** の提案 (Agriculture / Mining / Forestry / Intralogistics 等)
-- governance model の変更
-- breaking changes (wire-format incompatible な変更)
-- 外部 standards body との liaison 関係の追加
+## When to Write an RFC
 
-## RFC lifecycle
+Routine bug fixes, documentation improvements, and non-semantic cleanups only require a GitHub Pull Request. Write an RFC for **changes with semantic or ecosystem-wide impact**, including:
 
-```
+- Adding new message types, fields, or enum values with non-trivial protocol semantics
+- Deprecating or removing existing fields
+- Adding or modifying normative state-machine transitions
+- Adding a new transport profile (beyond gRPC / MQTT / WebSocket)
+- Modifying the security or spatial authority model
+- Adding or changing a conformance level
+- Proposing a new **Domain Pack** (Agriculture, Mining, Forestry, Intralogistics, etc.)
+- Modifying the project governance model
+- Breaking changes (wire-format-incompatible package revisions)
+- Establishing a formal liaison relationship with an external standards body
+
+## RFC Lifecycle
+
+```text
                 ┌────────────────────┐
                 │  Draft (in PR)     │  ← author opens PR with rfcs/RFC-NNNN-*.md
                 └─────────┬──────────┘
@@ -58,55 +66,52 @@ Other terminal statuses:
   Superseded — replaced by a later RFC (link to the successor)
 ```
 
-## How to write an RFC
+## How to Write an RFC
 
-1. 最新の RFC 番号を確認 (`ls cap-spec/rfcs/` で max number を見つけて +1)
-2. 新規ファイル `cap-spec/rfcs/RFC-NNNN-short-title.md` を作る (template は
-   [RFC-0000-template.md](./RFC-0000-template.md) を copy)
-3. GitHub Discussion を開いて RFC PR と相互リンク
-4. PR で community feedback を集める
-5. maintainer が `Status: Proposed` で merge
-6. 参照実装 (cap-reference 内) が landed したら `Status: Accepted` に更新
-7. release tag に含まれたら `Status: Final` に更新
+1. Check the highest assigned RFC number (`ls cap-spec/rfcs/`) and increment by `1`.
+2. Copy [`RFC-0000-template.md`](./RFC-0000-template.md) to `cap-spec/rfcs/RFC-NNNN-short-title.md`.
+3. Open a GitHub Discussion thread and cross-link it with your RFC Pull Request.
+4. Gather community review and iterate on the PR.
+5. Maintainers merge the RFC with `Status: Proposed`.
+6. Once the reference implementation lands (in `cap-reference`), update the status to `Status: Accepted`.
+7. Once shipped in a tagged release, update the status to `Status: Final`.
 
 ## Domain Pack RFCs
 
-新しい Domain Pack (例: Agriculture, Mining, Forestry, Intralogistics) を CAP に追加する
-場合は、通常の RFC とは別に **Domain Pack 提案テンプレート** を使う。詳細は
-[domain-pack-template.md](./domain-pack-template.md) を参照。
+Proposals that introduce a new industrial Domain Pack (e.g., Agriculture, Mining, Forestry, Intralogistics) use the dedicated **Domain Pack Proposal Template** in [`domain-pack-template.md`](./domain-pack-template.md).
 
-Domain Pack RFC では以下を必須項目として明記する:
+Every Domain Pack RFC MUST explicitly specify:
 
-- ドメインの定義と既存 standards との関係 (ISO TC23 / TC82 / VDA 5050 等)
-- Skill 名前空間の prefix (`agriculture.*`, `mining.*` 等)
-- 必要な追加 message 型 (skills / zones / equipment)
-- 既存 Core API との互換性検証
-- 適合性テストの追加 (cap-conformance/domains/<name>/)
-- 提案者がリファレンス実装を提供できるか (人手リソース commit)
-- 標準化アライアンス候補 (どの standards body と liaison を取るか)
+- Domain scope and relationship to existing industry standards (e.g., ISO TC23, ISO TC82, VDA 5050)
+- Skill namespace prefix (`agriculture.*`, `mining.*`, etc.)
+- Required domain message definitions (`skills.proto`, `intent.proto`, `zones.proto`, `equipment.proto`)
+- Compatibility verification against the existing CAP-Core API
+- Domain conformance test coverage (`cap-conformance/domains/<name>/`)
+- Reference implementation commitment and maintainer resourcing
+- Candidate standards-body outreach and liaison targets
 
-## Naming convention
+## Naming Convention
 
-```
+```text
 RFC-0000-template.md            (template, never assigned)
-RFC-0001-<kebab-case-title>.md  (first real RFC)
+RFC-0001-<kebab-case-title>.md  (first assigned RFC)
 RFC-0002-<kebab-case-title>.md
 ...
 ```
 
-Domain Pack RFC は通し番号で OK だが、タイトルで明示:
-```
+Domain Pack RFCs share the same sequential numbering and state `"domain-pack-<name>"` in the filename:
+
+```text
 RFC-0042-domain-pack-agriculture.md
 ```
 
 ## Relationship to ADRs
 
 | RFC | ADR |
-|---|---|
-| 変更の **提案・議論** プロセス | 変更の **決定・記録** |
-| Discussion focus | Decision focus |
-| 1 RFC が複数 ADR を生むこともある | 1 ADR が独立に書かれることもある |
-| `cap-spec/rfcs/` 配下 | `cap-spec/docs/adr/` 配下 |
+|-----|-----|
+| Process for **proposing and debating** a change | Record of a **settled architectural decision** |
+| Discussion-oriented | Decision-oriented |
+| A single RFC may yield multiple ADRs | An ADR may be authored independently for focused decisions |
+| Lives under `cap-spec/rfcs/` | Lives under `cap-spec/docs/adr/` |
 
-簡単な原則: **議論用は RFC, 確定事項の記録は ADR**。Accepted RFC のうち、CAP の
-fundamental な構造に関わるものは ADR に promote する。
+Rule of thumb: **use RFCs to deliberate proposals, and ADRs to record enduring architectural decisions**. Accepted RFCs that reshape CAP's foundational architecture are promoted into ADRs.

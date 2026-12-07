@@ -111,11 +111,11 @@ What is in Core:
 
 ## Implementation requirement
 
-The `mean_field.proto:118` example comment containing
-`"降雨により視界不良"` (and any other Japanese / construction-specific
-example string in proto comments) should be rephrased to use generic
-descriptors in a follow-up commit. Comments are non-normative but should
-not bias readers toward thinking the schema is construction-coupled.
+Non-normative example comments in `mean_field.proto` (such as
+`CommonNoise.description`, e.g., `"Reduced visibility due to heavy rain"`)
+use generic English environmental descriptors rather than domain-coupled
+strings. Comments are non-normative and should not bias readers toward
+thinking the schema is construction-coupled.
 
 A separate refactor task tracked in the backlog:
 

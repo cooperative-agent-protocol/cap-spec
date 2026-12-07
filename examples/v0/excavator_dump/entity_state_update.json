@@ -10,7 +10,7 @@
     "descriptor": {
       "entityId": "excavator-01",
       "entityType": "machine",
-      "canonicalName": "バックホウ1号機",
+      "canonicalName": "Excavator #1",
       "properties": [
         { "key": "operating_weight_kg", "value": "20000", "unit": "kg", "dtype": "float" },
         { "key": "bucket_capacity_m3", "value": "0.8", "unit": "m3", "dtype": "float" },
@@ -20,34 +20,34 @@
         {
           "subObjId": "boom-arm-bucket",
           "subObjType": "attachment",
-          "description": "ブーム・アーム・バケットアセンブリ",
+          "description": "Boom, arm, and bucket assembly",
           "properties": [
             { "key": "max_reach_m", "value": "9.9", "unit": "m", "dtype": "float" },
             { "key": "max_depth_m", "value": "6.7", "unit": "m", "dtype": "float" }
           ]
         }
       ],
-      "stateDescription": "B3区画で掘削作業中。粘土層に到達し掘削速度低下。4サイクル完了、残4サイクル。",
+      "stateDescription": "Excavating in Zone B3. Digging rate reduced after reaching clay layer. 4 cycles completed, 4 cycles remaining.",
       "manager": {
         "availableSkills": ["excavate_batch", "load_truck", "safe_wait"],
         "interactionRules": [
-          "掘削中はダンプトラックとの距離を5m以上維持",
-          "人検知時は即座に動作停止"
+          "Maintain at least 5 m clearance from dump trucks during excavation",
+          "Stop motion immediately upon human detection"
         ],
         "relations": [
           {
             "relationType": "operates_in",
             "targetEntityId": "zone_B3",
-            "description": "B3区画で掘削作業を実施中"
+            "description": "Executing excavation work in Zone B3"
           }
         ],
         "stateTransitionRules": [
-          "掘削完了後は積込フェーズに遷移",
-          "障害物検知時はテレオペレーションに切替"
+          "Transition to loading phase upon excavation completion",
+          "Switch to teleoperation upon obstacle detection"
         ],
         "currentKnowledge": [
-          "B3区画の表層は砂質土、深さ2m以降は粘土層",
-          "ダンプトラックdump-01が待機中"
+          "Surface layer of Zone B3 is sandy soil; clay layer below 2 m depth",
+          "Dump truck dump-01 is standing by"
         ]
       },
       "updatedAt": "2026-03-19T08:04:00Z",

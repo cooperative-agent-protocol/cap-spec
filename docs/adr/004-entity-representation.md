@@ -3,7 +3,7 @@ SPDX-License-Identifier: Apache-2.0
 Copyright 2026 CAP Authors
 -->
 
-# ADR-004: Entity Descriptor を現場オブジェクトの統一表現として採用
+# ADR-004: Entity Descriptor as Unified Representation for Site Objects
 
 ## Status
 
@@ -11,66 +11,63 @@ Accepted
 
 ## Context
 
-CAP アーキテクチャでは、ゾーン・機械・資材・積込地点・搬出路など多様なオブジェクトを
-Site Agent（LLM）と Machine Agent（LLM/SLM / deterministic）の双方が共有する必要がある。
+In the CAP architecture, both the Site Agent (LLM) and Machine Agents (LLM/SLM + deterministic skill executors) need a shared representation of heterogeneous site entities—work zones, machines, materials, loading points, and haul routes.
 
-従来の approach では:
-1. 各オブジェクトをスキーマごとに別個の proto message で定義 → message 増加、拡張困難
-2. Key-Value bag で汎用化 → 型安全性が低く、LLM が構造を把握しにくい
+Conventional approaches exhibit sharp trade-offs:
 
-Entity Descriptor（Ochiai et al., 2304.04498 の abstract-language-object モデルに由来）は、言語的オブジェクトと
-Turing machine オブジェクトを橋渡しする表現で、以下の特性を持つ:
-- **canonical_name**: 人間にとって自然な名前（"B3区画"、"バックホウ1号機"）
-- **typed properties**: 機械が QueryProxy 的に参照可能な構造化属性
-- **state_description**: LLM が直接読める自然言語状態記述
-- **manager**: スキル・関係・ルールの宣言
+1. **Dedicated Protobuf message per object category**: Leads to message explosion and rigid schemas that are costly to extend across domains.
+2. **Untyped key-value bags**: Sacrifices type safety and makes structured machine queries and schema validation fragile.
+
+The **Entity Descriptor** model—derived from the abstract-language-object formalism of Ochiai et al. (arXiv:2304.04498)—bridges linguistic objects and machine-queryable typed objects through four core elements:
+
+- **`canonical_name`**: Human-natural identifier (e.g., `"Zone B3"`, `"Excavator #1"`).
+- **`properties` (typed properties)**: Structured, unit-annotated attributes queryable by deterministic code (`EntityProperty`).
+- **`state_description`**: Natural-language state summary directly consumable by LLMs.
+- **`manager`**: Declared skills, interaction rules, state-transition rules, and inter-entity relations (`EntityManager`).
 
 ## Decision
 
-**Entity Descriptor を CAP のすべてのドメインオブジェクト表現の統一基盤とする。**
+**Adopt `EntityDescriptor` as the unified foundational representation for all domain objects in CAP.**
 
-具体的には:
+Specifically:
 
-1. **CapabilityManifest に EntityDescriptor を追加** (field 8)
-   - 機械は接続時に自身を Entity Descriptor として自己記述する
-   - Site Agent は LLM に manifest の Entity Descriptor を渡して自然言語で推論できる
-   - capabilities（スキル）は manager.available_skills と対応
+1. **Embed `EntityDescriptor` in `CapabilityManifest`** (field 8):
+   - Upon connection, each machine self-describes its capabilities and physical properties as an `EntityDescriptor`.
+   - The Site Agent can pass the manifest's `EntityDescriptor` directly into LLM context for grounded reasoning.
+   - Declared machine skills align with `manager.available_skills`.
 
-2. **EntityStateUpdate で状態同期** (CapFrame field 40)
-   - Machine Agent が Entity Descriptor の状態変化を Site Agent に通知
-   - state_description は LLM/SLM 生成（advisory）または template-based
+2. **Synchronize dynamic state via `EntityStateUpdate`** (`CapFrame` field 40):
+   - Machine Agents notify the Site Agent of entity state changes.
+   - `state_description` is generated either by an advisory LLM/SLM or deterministically from templates.
 
-3. **EntityInteraction でオブジェクト間イベント** (CapFrame field 41)
-   - 掘削機がゾーンを掘削する、ダンプに積み込むなどの interaction を記録
+3. **Record inter-object events via `EntityInteraction`** (`CapFrame` field 41):
+   - Captures structured interactions such as an excavator cutting a zone or loading a dump truck.
 
-4. **SiteState (Digital Twin) は Entity Descriptor インスタンスの集合**
-   - 実装側 world_model は EntityDescriptor インスタンスの集合として保持する想定
-   - to_llm_context() 等で LLM プロンプトに投入可能
+4. **Model `SiteState` (Digital Twin) as a collection of `EntityDescriptor` instances**:
+   - Implementation world models maintain active site state as an indexed set of `EntityDescriptor` records that can be projected both into typed queries and into LLM prompt context (e.g., `to_llm_context()`).
 
 ## Consequences
 
-### 利点
+### Benefits
 
-- **統一表現**: ゾーン・機械・資材を同じスキーマで扱え、拡張時に新 message 型が不要
-- **LLM-friendly**: canonical_name + state_description で LLM が自然に理解
-- **監査可能**: EntityStateUpdate / EntityInteraction が proto レベルで audit trail に乗る
-- **研究基盤**: Ochiai et al. の理論的フレームワークに基づき、論文化が容易
+- **Unified schema**: Zones, machines, and materials share a single extensible wire representation without requiring new core message types for every object class.
+- **LLM-friendly**: `canonical_name` + `state_description` provide natural grounding alongside machine-verifiable typed properties.
+- **Auditability**: `EntityStateUpdate` and `EntityInteraction` events appear directly in the Protobuf-level audit trail.
+- **Theoretical grounding**: Builds directly on the formal abstract-language-object model of Ochiai et al. (arXiv:2304.04498).
 
-### 制約
+### Constraints
 
-- EntityDescriptor はオプショナル — Entity Descriptor 非対応の Machine Agent も接続可能
-- state_description の品質は LLM/SLM / テンプレートの実装品質に依存
-- Entity Descriptor のスキーマ進化は entity.proto の後方互換性を維持して行う
+- `EntityDescriptor` fields remain optional for Level 1 baseline machines that only implement core lifecycle messages.
+- Natural-language `state_description` quality depends on the onboard template or SLM/LLM implementation.
+- Schema evolution of `entity.proto` must preserve backward wire compatibility under [ADR-008](008-versioning.md).
 
 ## Related
 
-- ADR-001 (revised) — 2層 LLM アーキテクチャ
-- ADR-005 — Agent Dialogue Protocol（Entity Descriptor を対話の共有コンテキストとして使用）
-- [entity.proto](../../proto/cap/v0/entity.proto) — Entity Descriptor メッセージ定義
-- Ochiai et al. (2304.04498) — Entity Descriptor 理論的基盤
+- [ADR-001](001-llm-site-agent-only.md) — 3-Layer LLM Architecture
+- [ADR-005](005-agent-dialogue-protocol.md) — Agent Dialogue Protocol (uses Entity Descriptors as shared grounding context)
+- [entity.proto](../../proto/cap/v0/core/entity.proto) — Entity Descriptor Protobuf schema
+- Ochiai et al. (arXiv:2304.04498) — Abstract Language Object theoretical foundation
 
-## 命名履歴
+## Naming History
 
-本表現は当初 "ALO (Abstract Language Object)" と呼称していたが、配送セマンティクス
-at-least-once との頭字語衝突を避け、語が中身（言語接地された型付きエンティティ記述子）を
-表すよう **EntityDescriptor** へ改称した。proto の field 番号は不変であり、wire 互換は保たれる。
+This structure was initially referred to as "ALO (Abstract Language Object)" during early prototyping, and was renamed to **`EntityDescriptor`** to avoid acronym collision with *at-least-once* delivery semantics and to make its role—a language-grounded, typed entity descriptor—self-explanatory. All Protobuf field numbers remain unchanged, preserving wire compatibility.

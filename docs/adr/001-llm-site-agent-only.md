@@ -3,71 +3,69 @@ SPDX-License-Identifier: Apache-2.0
 Copyright 2026 CAP Authors
 -->
 
-# ADR-001: LLM 配置アーキテクチャ
+# ADR-001: LLM Placement Architecture
 
 ## Status
 
-**Revised** — 初版: Site Agent のみ → 改訂版: 3 層アーキテクチャ（ADR-004, ADR-005 と同時）
+**Revised** — Initial decision: Site Agent only → Revised: 3-Layer Architecture (adopted jointly with ADR-004 and ADR-005)
 
 ## Context
 
-CAP アーキテクチャにおいて、LLM/VLM をどの層に配置するかは安全性・レイテンシ・コストに大きく影響する。選択肢として:
+In the CAP architecture, deciding which layers host LLMs/VLMs directly affects safety, latency, and hardware cost. Three architectural options were evaluated:
 
-1. **Machine Agent に LLM を配置**: 各重機が自律的に言語理解・計画を行う
-2. **Site Agent にのみ LLM を配置**: 中央で言語理解・計画を行い、Machine Agent にはスキルレベルの指示を送る
-3. **両方に配置**: Site Agent に大規模 LLM、Machine Agent に小規模 LLM
+1. **LLM on Machine Agents**: Each machine independently performs natural-language reasoning and planning.
+2. **LLM on Site Agent only**: A central Site Agent handles natural-language interpretation and planning, sending skill-level instructions to Machine Agents.
+3. **Two-tier LLM placement**: A large LLM on the Site Agent paired with smaller LLMs/SLMs on Machine Agents.
 
-## Decision
+## Initial Decision
 
-**LLM/VLM は Site Agent にのみ配置する。**
+**Place LLMs/VLMs on the Site Agent only.**
 
-Machine Agent は deterministic なスキル実行エンジンとし、LLM を含まない。
+Under the initial design, each Machine Agent operated strictly as a deterministic skill execution engine with no onboard LLM.
 
-## Consequences
+## Consequences (Initial Decision)
 
-### 利点
+### Benefits
 
-- **安全性**: Machine Agent のリアルタイム制御ループに LLM の不確実性が入らない
-- **監査可能性**: LLM の出力は TaskGraph / WorkOrder として明示的に記録され、後から検証可能
-- **コスト効率**: 高性能 GPU は Site Server に集約。各重機の rugged PC に GPU は不要
-- **レイテンシ**: Machine Agent の制御ループ（100Hz クラス）に LLM 推論（数百ms〜数秒）が介在しない
-- **説明責任**: 計画の生成元が一箇所に限定され、責任の所在が明確
+- **Safety**: Non-deterministic LLM behavior never enters the Machine Agent's real-time control loop.
+- **Auditability**: Every LLM output is explicitly materialized and logged as a `TaskGraph` or `WorkOrder` for post-hoc inspection.
+- **Cost efficiency**: High-performance GPUs are centralized on the Site Server; ruggedized onboard PCs require no GPU acceleration.
+- **Latency**: The Machine Agent's 100 Hz control loop is never blocked by LLM inference latencies (hundreds of milliseconds to seconds).
+- **Accountability**: Plan generation originates from a single component with clear operational responsibility.
 
-### 制約
+### Constraints
 
-- Machine Agent は自然言語を直接理解できない（WorkOrder の skill / parameters で指示を受ける）
-- 通信断時に Machine Agent は再計画できない（safe_wait / safe_stop に遷移する）
-- 将来、エッジ LLM が十分成熟した場合はこの決定を見直す可能性がある
+- Machine Agents cannot directly interpret or generate natural-language context (receiving instructions solely through `WorkOrder` `skill` and `parameters` fields).
+- During communication loss, a Machine Agent cannot locally replan and must transition to `safe_wait` or `SAFE_STOP`.
+- As edge LLMs/SLMs mature, this restriction may limit tactical responsiveness.
 
 ## Decision (Revised)
 
-初版の「Site Agent のみ」から以下の 3 層アーキテクチャに改訂:
+The initial "Site Agent only" placement is revised to the following **3-Layer Architecture**:
 
-| 層 | 配置 | モデル | 役割 | 制御権 |
-|----|------|--------|------|--------|
-| **[A] 戦略層** | Site Agent | 大規模 LLM (Claude/GPT) | 全体計画・スケジューリング・対話解釈 | TaskGraph / WorkOrder |
-| **[B] 戦術層** | Machine Agent | LLM/SLM (Claude Haiku / Gemini Flash / Phi-3 等) | 状況判断・状態記述・提案 | **Advisory のみ** |
-| **[C] 実行層** | Safety Supervisor | なし (deterministic) | 100Hz 制御・安全停止 | Actuator 直接制御 |
+| Layer | Host | Model | Responsibility | Control Authority |
+|-------|------|-------|----------------|-------------------|
+| **[A] Strategic Layer** | Site Agent | Large LLM (e.g., GPT-4 / Gemini Pro) | Site-wide planning, scheduling, dialogue interpretation | `TaskGraph` / `WorkOrder` |
+| **[B] Tactical Layer** | Machine Agent | LLM/SLM (e.g., Gemini Flash / GPT-4o-mini / Phi-3) | Situation assessment, state summarization, recommendations | **Advisory only** |
+| **[C] Execution Layer** | Safety Supervisor | None (deterministic) | 100 Hz control, motion inhibit, safe stop | Direct actuator gating |
 
-**改訂の核心**: Machine Agent に LLM/SLM を追加するが、**安全原則は維持**:
-- モデルは actuator に直接指令を出さない（Advisory role のみ）
-- デフォルトは Cloud LLM（Claude Haiku 等）。SLM（Ollama/Phi-3）は低遅延・オフライン環境向けオプション
-- Layer [C] は LLM/SLM 非介在の deterministic 制御を維持
-- Safety channel の独立性（ADR-003）は不変
+**Core invariant of the revision**: Machine Agents may host an LLM/SLM, while **all safety principles remain unchanged**:
+- Layer [B] models NEVER issue direct actuator commands (advisory role only).
+- Cloud LLMs (e.g., Gemini Flash) are supported by default, while local SLMs (e.g., Ollama / Phi-3) serve low-latency or offline environments.
+- Layer [C] preserves strictly deterministic control with zero LLM/SLM involvement.
+- Independence of the safety channel ([ADR-003](003-independent-safety-channel.md)) remains invariant.
 
-**自律性スコープ管理** (LocalDecisionScope):
-- MICRO: 自律実行可（パラメータ微調整）
-- TASK / CROSS_TASK: Site Agent 承認必須
+**Autonomy Scope Management** (`LocalDecisionScope`):
+- `MICRO`: May execute autonomously (minor parameter tuning within active task bounds).
+- `TASK` / `CROSS_TASK`: Requires explicit Site Agent approval prior to execution.
 
-**Entity Descriptor 統合** (ADR-004): Entity Descriptor (Ochiai, 2304.04498) を機械の自己表現モデルとして採用。
-CapabilityManifest に EntityDescriptor を含め、Heartbeat に entity_state_summary を追加。
+**Entity Descriptor Integration** ([ADR-004](004-entity-representation.md)): Adopts Entity Descriptors (Ochiai et al., arXiv:2304.04498) as the unified machine self-representation model, embedding `EntityDescriptor` in `CapabilityManifest` and `entity_state_summary` in `Heartbeat`.
 
-**Agent Dialogue Protocol** (ADR-005): 構造化された対話プロトコルで
-SituationReport / LocalDecision / PlanProposal をサポート。
+**Agent Dialogue Protocol** ([ADR-005](005-agent-dialogue-protocol.md)): Supports structured inter-agent communication via `SituationReport`, `LocalDecision`, and `PlanProposal`.
 
 ## Related
 
-- [safety-boundary.md](../safety-boundary.md) — LLM は Task レベルのみを担当
-- ADR-003 — Safety channel の独立性
-- ADR-004 — Entity Descriptor を現場オブジェクトの統一表現として採用
-- ADR-005 — Agent Dialogue Protocol
+- [safety-boundary.md](../safety-boundary.md) — LLMs operate strictly at the task/advisory level
+- [ADR-003](003-independent-safety-channel.md) — Independent safety channel
+- [ADR-004](004-entity-representation.md) — Entity Descriptor as unified representation of site objects
+- [ADR-005](005-agent-dialogue-protocol.md) — Agent Dialogue Protocol

@@ -5,57 +5,51 @@ Copyright 2026 CAP Authors
 
 # Domain Pack Proposal Template
 
-> 新しい Domain Pack を CAP に追加する際の必須記述事項。通常 RFC の構成に加えて、本 template
-> の項目をすべて埋めること。
+> Required sections when proposing a new Domain Pack for CAP. Complete every section in this template in addition to the standard RFC header.
 
-CAP は domain-agnostic な Core 仕様 (Manifest / WorkOrder / Heartbeat / Dialogue / EntityDescriptor /
-Safety Supervisor) + ドメイン固有の **Domain Pack** (skills / intents / zones / equipment) で構成
-される。v0.x のリファレンス Domain Pack は Construction。Agriculture / Mining /
-Forestry / Intralogistics 等は本テンプレートに沿って提案する。
+CAP is structured into a domain-agnostic Core specification (`Manifest`, `WorkOrder`, `Heartbeat`, `AgentDialogue`, `EntityDescriptor`, `AuthorityFrame`, `MeanFieldSnapshot`, and `SafetySupervisor` boundaries) plus domain-specific **Domain Packs** (`skills`, `intents`, `zones`, and `equipment`). The `v0.x` reference Domain Pack is **Construction**; proposals for **Agriculture**, **Mining**, **Forestry**, **Intralogistics**, and other industrial domains follow this template.
 
 ## RFC header
 
-通常の [RFC-0000-template.md](./RFC-0000-template.md) header をそのまま埋める。Title は
-`Domain Pack: <Name>` 形式 (例: `Domain Pack: Agriculture`)。
+Include the standard header table from [`RFC-0000-template.md`](./RFC-0000-template.md), using the title format `Domain Pack: <Name>` (for example, `Domain Pack: Agriculture`).
 
 ## Domain Pack metadata
 
 | Field | Value |
 |---|---|
-| Pack name | `agriculture` (lowercase, ASCII, kebab-case 可) |
+| Pack name | `agriculture` (lowercase ASCII; `kebab-case` permitted) |
 | Skill namespace prefix | `agriculture.*` (e.g. `agriculture.plow`) |
 | Proto namespace | `cap.v0.domains.agriculture.*` |
-| Maintainer(s) | 名前 + GitHub handle + 連絡先 + 所属 |
-| License | Apache-2.0 (CAP-Core と整合させる) |
-| Reference implementation | URL or repo path |
-| Target conformance Level | Core L1 + Pack L1 / Core L2 + Pack L2 / etc. |
+| Maintainer(s) | Name, GitHub handle, contact email, and affiliation |
+| License | `Apache-2.0` (must match CAP-Core) |
+| Reference implementation | Repository URL or path |
+| Target conformance level | Core L1 + Pack L1 / Core L2 + Pack L2 / etc. |
 
 ## Domain definition
 
 ### Scope
 
-このドメインで CAP プロトコルが coordinate する対象を明確に。
+Clearly define what CAP coordinates within this industrial domain:
 
-- 対象機械の種類 (例: tractor, harvester, sprayer, seeder)
-- 対象作業 (例: tillage, planting, application, harvesting, transport)
-- 対象環境 (例: open-field, orchard, paddy)
-- 対象でないもの (out of scope)
+- Target machine classes (e.g., tractor, combine harvester, sprayer, seeder)
+- Target operations (e.g., tillage, planting, crop application, harvesting, field transport)
+- Target operating environments (e.g., open-field row crops, orchards, paddy fields)
+- Explicit non-goals (out of scope)
 
-### 関連 standards
+### Related standards
 
-このドメインの既存 standards との位置関係:
+Document how the Domain Pack aligns with established standards in the target industry:
 
-| Standard | Relation |
+| Standard | Relationship |
 |---|---|
-| ISO TC23 (Agricultural tractors) | アライアンス対象 |
-| ISO 11783 (ISOBUS) | wire-level interop / field mapping を意図 |
-| AEF (Agricultural Industry Electronics Foundation) | 認証連携を将来検討 |
-| (other) | … |
+| ISO TC23 (Tractors and machinery for agriculture and forestry) | Primary standards alignment target |
+| ISO 11783 (ISOBUS) | Intended wire-level interoperability and field mapping |
+| AEF (Agricultural Industry Electronics Foundation) | Candidate for future interoperability/certification alignment |
+| (other) | ... |
 
-### 既存実装との関係
+### Relationship to existing ecosystem systems
 
-そのドメインで使われている既存システム (proprietary な fleet management、OEM tooling
-等) との関係。CAP がそれを replace するのか、それらの上の layer なのか。
+Explain how CAP interacts with existing systems deployed in the domain (proprietary fleet management platforms, OEM telematics portals, onboard bus protocols): specify whether CAP acts as an orchestration layer above them or replaces ad-hoc integration layers.
 
 ## Proto definitions
 
@@ -66,10 +60,10 @@ Forestry / Intralogistics 等は本テンプレートに沿って提案する。
 syntax = "proto3";
 package cap.v0.domains.agriculture;
 
-// Skill names and typed parameter messages specific to agricultural operations.
-message PlowParams { /* … */ }
-message PlantParams { /* … */ }
-// These travel in cap.v0.core.SkillInvocation.typed_params (google.protobuf.Any).
+// Skill names and strongly typed parameter messages specific to agricultural operations.
+message PlowParams { /* ... */ }
+message PlantParams { /* ... */ }
+// Carried inside cap.v0.core.SkillInvocation.typed_params (google.protobuf.Any).
 ```
 
 ### `intent.proto`
@@ -79,49 +73,47 @@ message PlantParams { /* … */ }
 syntax = "proto3";
 package cap.v0.domains.agriculture;
 
-// Fine-grained domain intents. These travel in
-// cap.v0.core.Intent.domain_intent (google.protobuf.Any); CAP-Core does not
-// add a new oneof arm for each domain.
-message PlowIntent { /* … */ }
-message PlantIntent { /* … */ }
+// Fine-grained domain intents carried inside
+// cap.v0.core.Intent.domain_intent (google.protobuf.Any); CAP-Core never adds
+// domain-specific oneof arms.
+message PlowIntent { /* ... */ }
+message PlantIntent { /* ... */ }
 ```
 
 ### `zones.proto`
 
 ```protobuf
 // cap-spec/proto/cap/v0/domains/agriculture/zones.proto
+syntax = "proto3";
 package cap.v0.domains.agriculture;
 
-// Zone types relevant to agriculture (field, headland, refill_point, …).
+// Domain-specific zone descriptors (field, headland, refill_point, ...).
 ```
 
 ### `equipment.proto`
 
 ```protobuf
 // cap-spec/proto/cap/v0/domains/agriculture/equipment.proto
+syntax = "proto3";
 package cap.v0.domains.agriculture;
 
-// Equipment-specific attributes (tractor, harvester, sprayer, …).
+// Domain-specific equipment descriptors (tractor, harvester, sprayer, ...).
 ```
 
-### Core への追加要望 (もしあれば)
+### Any requested Core additions (if applicable)
 
-Domain Pack 設計時に「Core にこの field が必要」となった場合、それは **別 RFC** として
-切り出すこと。Domain Pack RFC 内で Core 拡張を同時提案するのは推奨しない (議論の粒度が
-混ざる)。新しい skill parameter は `SkillInvocation.typed_params`、新しい domain intent は
-`Intent.domain_intent` で運ぶのが既定であり、Core oneof への domain-specific field 追加は
-避ける。
+If designing a Domain Pack reveals a genuinely domain-agnostic capability missing from CAP-Core, propose that Core addition as a **separate Core RFC** rather than bundling Core wire changes into the Domain Pack RFC. By default, typed skill parameters travel in `SkillInvocation.typed_params` (`google.protobuf.Any`) and domain-specific intents travel in `Intent.domain_intent` (`google.protobuf.Any`) per [RFC-0001](./RFC-0001-domain-extensible-action-contract.md), requiring zero Core `.proto` changes.
 
 ## Conformance test suite
 
-`cap-conformance/domains/<name>/` 配下に test 群を提供:
+Provide an automated test suite under `cap-conformance/domains/<name>/` covering:
 
-- skill 適合性テスト (各 skill の precondition / postcondition / effects 検証)
-- zone 型適合性テスト
-- equipment manifest 適合性テスト
-- domain-specific failure label 検証 (該当する場合)
+- Skill contract conformance tests (preconditions, typed parameter unpacking, postconditions, and reported metrics)
+- Domain zone schema conformance tests
+- Equipment manifest and `EntityDescriptor` conformance tests
+- Domain-specific fault/error code validation (if applicable)
 
-Core conformance Level 1/2/3 はそのまま使えるはず。Domain Pack 適合性は **opt-in**:
+Core conformance Levels 1 / 2 / 3 apply unchanged, while Domain Pack conformance is **opt-in**:
 
 ```bash
 pytest cap-conformance --target grpc://localhost:50051 --domain agriculture
@@ -129,59 +121,55 @@ pytest cap-conformance --target grpc://localhost:50051 --domain agriculture
 
 ## Reference implementation commitment
 
-Domain Pack RFC は **リファレンス実装の提供者** が必須:
+Every Domain Pack RFC MUST identify committed maintainers for its reference implementation:
 
-- Pack maintainer 名と連絡先
-- 期待される最初の release timeline
-- 継続メンテナンス commitment (最低 12 ヶ月)
-- 緊急時 (security issue 等) の対応 SLA
+- Maintainer names, affiliations, and contact handles
+- Target initial release milestone
+- Ongoing maintenance commitment (minimum 12 months)
+- Security vulnerability and critical bug response SLA
 
-リファレンス実装は CAP の reference SDK (cap-reference) に同居させるか、別 repo
-(cooperative-agent-protocol/cap-domain-<name>) を作るか、Domain Pack RFC 内で決める。
+Specify in the RFC whether the reference implementation will live inside `cap-reference` or in a dedicated repository (`cooperative-agent-protocol/cap-domain-<name>`).
 
 ## Adoption path
 
-このドメインで CAP を採用する OEM / integrator のターゲット候補:
+List candidate OEMs, system integrators, or research testbeds interested in adopting or piloting the Domain Pack:
 
-| Org | Status |
+| Organization | Status |
 |---|---|
-| Kubota | (e.g. brief 送付済み / interest expressed / committed) |
-| Yanmar | … |
-| John Deere | … |
+| Kubota | (e.g., technical brief shared / interest expressed / pilot committed) |
+| Yanmar | ... |
+| John Deere | ... |
 
-Pack RFC が accepted されるためには **少なくとも 1 social proof** が望ましい (実装者
-コミット / OEM interest / 学術プロジェクト等)。
+Before promoting a Domain Pack RFC to `Accepted`, **at least one independent implementation commitment or pilot validation** (OEM interest, system integrator deployment, or university field testbed) is strongly recommended.
 
 ## Standards body outreach plan
 
-| Body | Approach | Timeline |
+| Standards Body | Approach | Target Timeline |
 |---|---|---|
-| ISO TC23 | liaison inquiry via JISC | M+3 |
-| AEF | informal contact | M+6 |
-| (regional) | … | … |
+| ISO TC23 | National committee liaison inquiry (e.g., via JISC) | M+3 |
+| AEF | Technical working group outreach | M+6 |
+| (regional body) | ... | ... |
 
 ## Risks
 
-- 既存 Domain (Construction) との semantic 衝突 (例: 同じ skill 名を別意味で使う)
-- 既存 ISO / industry standards との conflict
-- 法令対応 (農薬散布 / 食品安全 / 環境)
+- Semantic collisions with existing Domain Packs (e.g., reusing a generic skill name with incompatible physical semantics)
+- Overlap or conflict with existing ISO / industry telematics standards
+- Regulatory compliance constraints specific to the domain (e.g., agrochemical application rules, food safety traceability, environmental regulations)
 
 ## Naming guidelines
 
-新しい Domain Pack を提案する際、名前は以下のガイドラインに従う:
+New Domain Pack names MUST follow these rules:
 
-- ASCII lowercase / kebab-case
-- 業界で広く認知された短い英単語
-- 既存 Domain Pack と衝突しない (`construction`, `agriculture`, `mining`,
-  `forestry`, `intralogistics`)
-- Sub-domain は dot で区切る (e.g. `agriculture.orchard`, `mining.surface`,
-  `mining.underground`) — ただし sub-domain 設計は別 RFC で確定する
+- Lowercase ASCII (`kebab-case` allowed where multi-word)
+- Concise, industry-standard English noun
+- Disjoint from existing or planned Domain Packs (`construction`, `agriculture`, `mining`, `forestry`, `intralogistics`)
+- Sub-domains, if needed in the future, use dot notation (e.g., `agriculture.orchard`, `mining.surface`, `mining.underground`) and require a dedicated RFC
 
 ## Open questions
 
-domain 別の特殊事情を、Pack RFC 内で必ず議論しておく:
+Address domain-specific operational considerations explicitly in the RFC:
 
-- 規制対応 (safety / environment / data privacy 等)
-- 通信環境 (low-bandwidth field 環境での MQTT 制約等)
-- 地域差 (北米 / EU / 日本 / 中南米でユースケースが異なる場合の position)
-- 既存標準との dual-stack (例: ISOBUS と CAP を併用する移行期間)
+- Regulatory requirements (functional safety, environmental reporting, data privacy)
+- Network constraints (e.g., intermittent low-bandwidth rural/underground MQTT links)
+- Regional operational variations (North America, Europe, Japan, Latin America, etc.)
+- Dual-stack migration strategies alongside legacy onboard buses (e.g., operating ISOBUS and CAP side-by-side)

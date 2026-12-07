@@ -13,36 +13,36 @@ Copyright 2026 CAP Authors
 | Status | Draft |
 | Created | 2026-06-04 |
 | Last Updated | 2026-06-04 |
-| Related ADR | (TBD) |
+| Related ADR | ADR-008 (versioning: v0 is additive-only), ADR-011 (Domain Pack architecture) |
 | Related Discussion | (TBD) |
-| Reference Implementation | **Phase-1 landed (additive・非破壊)**: `SkillInvocation`(core/skill.proto), `WorkOrder.invocation`(core/site_agent.proto), `WorkOrder.parameters` の `deprecated` 化, Core conformance(`cap-conformance/tests/test_skill_invocation.py`)。**Phase-2 (additive・非破壊)**: `Intent.domain_intent`(Any) 追加、`domains/construction/intent.proto` 新設、旧 core 建設 intent/message/oneof fields の `deprecated` 化、`SkillExecution.invocation` 追加 + `SkillExecution.parameters` deprecated。削除・tag reserve は v0 では行わず、cap.v1 境界のみ。 |
+| Reference Implementation | **Phase 1 landed (additive, non-breaking)**: `SkillInvocation` (`core/skill.proto`), `WorkOrder.invocation` (`core/site_agent.proto`), deprecation of `WorkOrder.parameters`, Core conformance (`cap-conformance/tests/test_skill_invocation.py`). **Phase 2 landed (additive, non-breaking)**: `Intent.domain_intent` (`google.protobuf.Any`), new `domains/construction/intent.proto`, deprecation of legacy construction intent messages/oneof fields in Core, `SkillExecution.invocation` + deprecation of `SkillExecution.parameters`. No field deletion or tag reservation occurs within `cap.v0`; removal is deferred to the `cap.v1.core` boundary. |
 
 ## Summary
 
-CAP は「多分野・多者で使われる汎用協調プロトコル」を標榜するが、**機体に「何の動作を・どの引数で」やらせるか**の表現が現状 3〜4 通りに分裂し、しかも **core に建設(掘削機)固有の型が直書き**されている。本 RFC は、(1) core に**分野非依存の汎用アクション・エンベロープ** `SkillInvocation`(domains が `google.protobuf.Any` で型付き payload を差し込む) を定義し、(2) `Intent.domain_intent`(Any) を追加して domain-specific intent を core 不変で運べるようにし、(3) 建設 intent の正本を `domains/construction/intent.proto` に置き、core に残る旧建設 intent を deprecated 化し、(4) `WorkOrder`/`SkillExecution` の `map<string,string> parameters` (= 型なし blob) を非推奨化する。ADR-008 により v0 は additive-only なので、core の旧 message/field は削除せず v0 中は並存させる。これにより**新分野 (Agriculture/Mining/Intralogistics 等) が core を一切変更せず**、自分の typed param/intent を足して CAP に乗れるようになる。
+CAP is designed as a multi-domain, multi-vendor cooperative agent protocol, yet its representation of **"which action a machine should execute, with what typed arguments"** previously fragmented across three to four inconsistent mechanisms—including **construction/excavator-specific types hardcoded directly into Core**. This RFC: (1) introduces a **domain-agnostic action envelope**, `SkillInvocation`, in Core where Domain Packs attach strongly typed parameter messages via `google.protobuf.Any`; (2) adds `Intent.domain_intent` (`google.protobuf.Any`) so domain-specific fine-grained intents travel without modifying Core; (3) establishes `domains/construction/intent.proto` as the canonical home for construction intents while marking legacy construction intents in Core `deprecated`; and (4) deprecates untyped `map<string, string> parameters` blobs on `WorkOrder` and `SkillExecution`. Because `cap.v0` is strictly additive-only under ADR-008, legacy Core messages and fields remain on the wire alongside the new typed fields throughout `v0`. New Domain Packs (Agriculture, Mining, Intralogistics, etc.) can therefore define strongly typed skill parameters and intents **with zero modifications to CAP-Core**.
 
 ## Motivation
 
-現状、「アクション + 引数」の表現が **不整合かつ分野漏れ** している(実 proto 調査):
+Auditing the `v0` proto schemas exposed four concrete layering and type-safety defects in how actions and parameters were represented:
 
-1. **core への分野漏れ**: `core/intent.proto` の `Intent.payload` oneof が `drive/stop`(汎用)に加えて **`dig`(`DigIntent`)/`swing`/`load_truck`(`LoadTruckIntent`)/`stabilize_arm`/`dump`(`DumpIntent`)/`wait_for_load`** という**掘削機固有**の型を持つ。これは domain-agnostic であるべき core の層違反で、Agriculture や Intralogistics から見れば無関係なノイズ。新分野ごとに core の oneof を膨張させるのは破綻する。
-2. **宙吊りの拡張機構**: `domains/construction/skills.proto:54` のコメントは「各 skill は強く型付けされた param message を持ち、**CAP-Core の `SkillInvocation` が `Any` で運ぶ**(string blob を避ける)」と設計意図を明記しているが、**`SkillInvocation` はどの proto にも定義されていない**(dangling reference)。
-3. **`google.protobuf.Any` が CAP 全体で未使用**: 分野が型付き payload を core を触らず差し込む拡張機構が**実装されていない**。
-4. **型なし blob の残存**: `WorkOrder.parameters` と `SkillExecution.parameters` は `map<string,string>`。実装(例: 参照建設実装)は `dig_reach`/`swing_to_rad`/経路 JSON 等を文字列で密輸しており、型安全・検証・相互運用を失っている — これはまさに上記コメントが避けたかった "blob"。
+1. **Domain leakage into Core**: `Intent.payload` (`core/intent.proto`) mixed genuinely universal mobility primitives (`drive`, `stop`) with **excavator/earthwork-specific** oneof arms: `dig` (`DigIntent`), `swing` (`SwingIntent`), `load_truck` (`LoadTruckIntent`), `stabilize_arm` (`StabilizeArmIntent`), `dump` (`DumpIntent`), and `wait_for_load` (`WaitForLoadIntent`). Hardcoding domain arms in `cap.v0.core` violates Core's domain-agnostic layering, pollutes Agriculture or Intralogistics deployments with irrelevant earthwork types, and fails to scale as additional Domain Packs are introduced.
+2. **Dangling extension reference**: A design comment in `domains/construction/skills.proto:54` explicitly stated that each skill carries a strongly typed parameter message *"carried via `google.protobuf.Any` inside CAP-Core's `SkillInvocation` (avoiding untyped string blobs)"*—yet **`SkillInvocation` was not defined in any `.proto` file**.
+3. **`google.protobuf.Any` unused across CAP**: No wire mechanism existed for a Domain Pack to plug typed payloads into Core envelopes without editing Core `.proto` files.
+4. **Persistence of untyped string-map blobs**: Both `WorkOrder.parameters` and `SkillExecution.parameters` used `map<string, string>`. Implementations smuggled structured numeric and geometric parameters (`dig_reach`, `swing_to_rad`, serialized waypoint JSON, etc.) inside string values, forfeiting schema validation, type safety, and cross-vendor interoperability.
 
-この RFC が無いと: **新 Domain Pack を足すたびに core を改変する**圧力がかかり(層違反の拡大)、実装は string-map に頼り続け(相互運用の喪失)、`SkillInvocation` の設計意図は宙吊りのまま残る。
+Without this RFC, every new Domain Pack would face pressure to edit `cap.v0.core` (compounding layering violations), implementations would continue smuggling untyped strings inside `map<string, string>`, and `SkillInvocation` would remain an unimplemented design note.
 
 ## Background
 
-- CAP は `core/`(transport/runtime, 分野非依存) と `domains/<x>/`(Domain Pack) に分かれる。`rfcs/domain-pack-template.md` と README の例示(Agriculture/Mining/Forestry/Intralogistics)が**複数分野前提**を示す。
-- `domains/construction/skills.proto` は既に**正しい層**で `enum SkillName` + 型付き param (`ExcavateBatchParams`/`HaulRouteParams`/`DumpParams`) を持つ。足りないのは、それらを core が運ぶ汎用機構。
-- `core/intent.proto` の `DriveIntent` は `plan`(= `control.proto` の `TrajectoryRequest`) + `abort_policy` を持ち、これは**汎用**(任意の移動協調エージェント)。`StopIntent` も汎用。`Dig/Swing/LoadTruck/StabilizeArm/Dump/WaitForLoad` のみが建設固有。
+- CAP separates `core/` (domain-agnostic coordination, framing, authority, and lifecycle) from `domains/<name>/` (Domain Packs), as established in ADR-011 and `rfcs/domain-pack-template.md` for Construction, Agriculture, Mining, Forestry, and Intralogistics.
+- `domains/construction/skills.proto` already places `enum SkillName` and strongly typed parameter messages (`ExcavateBatchParams`, `HaulRouteParams`, `DumpParams`) in the proper layer; what was missing was the Core envelope to carry them.
+- In `core/intent.proto`, `DriveIntent` (carrying `PlanContractWire` / trajectory contract + `abort_policy`) and `StopIntent` apply universally to any mobile cooperative machine; only `Dig`, `Swing`, `LoadTruck`, `StabilizeArm`, `Dump`, and `WaitForLoad` are construction-specific.
 
 ## Detailed Design
 
 ### Proto schema changes
 
-**(1) core に汎用アクション・エンベロープを新設** (`core/skill.proto`):
+**(1) Introduce the domain-agnostic action envelope in Core** (`core/skill.proto`):
 
 ```protobuf
 import "google/protobuf/any.proto";
@@ -51,14 +51,14 @@ import "google/protobuf/any.proto";
 // The domain-specific parameters travel as a google.protobuf.Any so a new Domain
 // Pack can plug in its own typed message WITHOUT any core change.
 message SkillInvocation {
-  string skill_id            = 1;  // stable id; domain-namespaced (e.g. "construction.excavate_batch")
-  string skill_name          = 2;  // human-facing
+  string skill_id                  = 1;  // stable id; domain-namespaced (e.g. "construction.excavate_batch")
+  string skill_name                = 2;  // human-facing label
   google.protobuf.Any typed_params = 3;  // domain param message (e.g. construction.ExcavateBatchParams)
-  map<string, string> metadata = 4;      // free-form only (NOT typed args)
+  map<string, string> metadata     = 4;  // free-form metadata only (NOT typed action arguments)
 }
 ```
 
-**(2) `Intent` を分野拡張可能に** (`core/intent.proto`): 汎用 (`drive`/`stop`) は core に残す。建設固有 oneof arm は v0 では削除せず deprecated にし、domain-specific intent の新規送信は `Any` 経由の generic arm に移行する:
+**(2) Make `Intent` domain-extensible** (`core/intent.proto`): Retain universal arms (`drive`, `stop`) in Core, mark legacy construction arms `deprecated` without removing them in `v0`, and add `domain_intent` (`google.protobuf.Any`) for all domain-specific intents:
 
 ```protobuf
 // Before (core leaks construction specifics)
@@ -66,11 +66,11 @@ message Intent {
   // ...
   oneof payload {
     DriveIntent drive = 10;
-    DigIntent dig = 11;             // construction-specific — leaks into core
-    SwingIntent swing = 12;          // "
-    LoadTruckIntent load_truck = 13; // "
-    StabilizeArmIntent stabilize_arm = 14; // "
-    DumpIntent dump = 15;            // "
+    DigIntent dig = 11;                   // construction-specific — leaks into core
+    SwingIntent swing = 12;               // "
+    LoadTruckIntent load_truck = 13;      // "
+    StabilizeArmIntent stabilize_arm = 14;// "
+    DumpIntent dump = 15;                 // "
     WaitForLoadIntent wait_for_load = 16; // "
     StopIntent stop = 30;
   }
@@ -80,14 +80,14 @@ message Intent {
 message Intent {
   // ...
   oneof payload {
-    DriveIntent drive = 10;         // generic: any mobile agent
+    DriveIntent drive = 10;               // generic: any mobile agent
     DigIntent dig = 11 [deprecated = true];
     SwingIntent swing = 12 [deprecated = true];
     LoadTruckIntent load_truck = 13 [deprecated = true];
     StabilizeArmIntent stabilize_arm = 14 [deprecated = true];
     DumpIntent dump = 15 [deprecated = true];
     WaitForLoadIntent wait_for_load = 16 [deprecated = true];
-    StopIntent stop = 30;           // generic
+    StopIntent stop = 30;                 // generic
     google.protobuf.Any domain_intent = 40;  // NEW: e.g. construction.DigIntent
   }
 }
@@ -96,83 +96,85 @@ message Intent {
 // removed and their field tags reserved. ADR-008 forbids doing that inside v0.
 ```
 
-**(3) 建設固有 intent を domain pack へ** (`domains/construction/intent.proto`, NEW): `DigIntent`/`SwingIntent`/`LoadTruckIntent`/`StabilizeArmIntent`/`DumpIntent`/`WaitForLoadIntent` を core から同一 shape で複製し、以後の正本とする。旧 core message は `option deprecated = true`、旧 oneof fields は `[deprecated = true]` とし、`[DEPRECATED] removed in cap.v1.core` コメントを付ける。
+**(3) Relocate canonical construction intents into the Construction Domain Pack** (`domains/construction/intent.proto`, NEW): Define `DigIntent`, `SwingIntent`, `LoadTruckIntent`, `StabilizeArmIntent`, `DumpIntent`, and `WaitForLoadIntent` under `cap.v0.domains.construction` with identical field shapes as the canonical definitions going forward. Annotate the legacy Core messages with `option deprecated = true`, the legacy oneof fields with `[deprecated = true]`, and comments noting `[DEPRECATED] Removed in cap.v1.core`.
 
-**(4) 型なし blob の非推奨化** (`core/site_agent.proto`, `core/skill.proto`):
+**(4) Deprecate untyped string-map parameter blobs** (`core/site_agent.proto`, `core/skill.proto`):
 
 ```protobuf
 message WorkOrder {
   // ...
-  map<string, string> parameters = 8 [deprecated = true];  // 型なし blob → 非推奨
-  SkillInvocation invocation = 15;                          // NEW: 型付きアクション
+  map<string, string> parameters = 8 [deprecated = true];  // untyped string blob -> deprecated
+  SkillInvocation invocation = 15;                          // NEW: typed action contract
 }
+
 message SkillExecution {
   // ...
-  map<string, string> parameters = 5 [deprecated = true];  // 型なし blob → 非推奨
-  SkillInvocation invocation = 9;                           // NEW: 型付き実行記録
+  map<string, string> parameters = 5 [deprecated = true];  // untyped string blob -> deprecated
+  SkillInvocation invocation = 9;                           // NEW: typed execution record
 }
 ```
 
 ### State machine changes
 
-なし。WorkOrder/Intent のライフサイクル(状態遷移)は不変。本 RFC は**ペイロード表現のみ**を変える。
+None. `WorkOrder` and `Intent` lifecycles and state transitions remain completely unchanged; this RFC modifies **payload representation only**.
 
 ### Wire compatibility
 
-- **Additive**: `WorkOrder.invocation`/`SkillExecution.invocation`/`Intent.domain_intent` は新フィールド。古い実装は未知フィールドを無視し、`parameters` map や legacy core intent arms で動作継続(deprecation 期間中は両方を populate する dual-write を推奨)。
-- **No v0 removal**: `DigIntent` 等の core→domain 移行は v0 では「domain 側に正本を追加 + core 側を deprecated」に留める。field tag の reserve は cap.v1.core で削除するときだけ行う。これは ADR-008 の additive-only 方針に従うため。
-- forward (古→新) / backward (新→古) いずれも deprecation window 中は string-map fallback で成立。
+- **Strictly additive**: `WorkOrder.invocation`, `SkillExecution.invocation`, and `Intent.domain_intent` use fresh field tags. Older receivers safely ignore unknown fields and continue operating via `parameters` maps or legacy Core intent arms (dual-writing both typed and legacy fields is recommended throughout the deprecation window).
+- **Zero `v0` removals**: Migrating `DigIntent` and sibling messages from Core to `domains/construction` adds canonical domain messages while keeping Core counterparts `deprecated`. Field-tag reservation (`reserved`) occurs strictly when removing deprecated fields in `cap.v1.core`, preserving ADR-008's additive-only invariant within `v0`.
+- Both forward (old → new) and backward (new → old) interoperability hold across the deprecation window via dual-write / string-map fallback.
 
 ### Conformance impact
 
-- **Core conformance (Level 1/2)** は分野非依存を維持: `SkillInvocation` と `Intent.domain_intent` が**不透明な `Any` を round-trip**できること(type_url 保持、payload 透過)を検証する新テスト。具体 param 型は検証しない。
-- **Construction Domain Pack conformance** が `ExcavateBatchParams`/`DigIntent` 等の typed param を検証(現 Level の延長)。
-- **新 Domain Pack** は自分の conformance を同梱(domain-pack-template に追記)。core テストは新分野追加で不変。
+- **Core conformance (Levels 1 / 2)** remains strictly domain-agnostic: new tests (`cap-conformance/tests/test_skill_invocation.py`) verify that `SkillInvocation.typed_params` and `Intent.domain_intent` **round-trip opaque `google.protobuf.Any` payloads** losslessly (`type_url` and serialized bytes preserved) without coupling Core tests to any domain schema.
+- **Construction Domain Pack conformance** validates typed construction payloads such as `ExcavateBatchParams` and `cap.v0.domains.construction.DigIntent`.
+- **Future Domain Packs** ship their own typed payload conformance tests under `cap-conformance/domains/<name>/` while Core conformance remains invariant.
 
 ### Security impact
 
-- `google.protobuf.Any` は type_url + bytes。**未知 type_url の安全な拒否**(allowlist された domain 型のみ unpack)を conformance/実装ガイドに明記。Any の任意 unpack による型混同を防ぐ。mTLS/RBAC とは直交。
+- `google.protobuf.Any` carries an arbitrary `type_url` plus raw bytes. Conformant receivers **MUST unpack only allowlisted domain message types** and reject unknown `type_url` values deterministically without reflective instantiation of arbitrary classes, preventing type-confusion vulnerabilities. Orthogonal to mTLS and RBAC.
 
 ### Performance impact
 
-- `Any` は type_url 文字列 + serialized bytes のオーバヘッド(数十 bytes)。string-map blob の撤去でむしろ縮む場合も。無視できる範囲。
+- `google.protobuf.Any` adds a compact `type_url` string (~40–60 bytes) around compact binary-encoded Protobuf fields, which is frequently smaller on the wire than stringified JSON/float key-value maps. Overhead is negligible.
 
 ## Alternatives Considered
 
-- **A. 現状維持 (status quo)**: `map<string,string>` + core 直書き intent を続ける。→ 新分野ごとに core 改変が必要(層違反の拡大)、型安全喪失、`SkillInvocation` 設計意図の宙吊り継続。**却下**(本 RFC の motivation そのもの)。
-- **B. core の `Intent` oneof に分野型を足し続ける**: 新分野(Mining 等)の intent を core oneof に追加。→ core が全分野の union になり肥大化・分野間結合・compile 時に全分野 proto が必要。多分野でスケールしない。**却下**。
-- **C. extensions (proto2 style) で拡張**: proto3 では非推奨/制約あり。`Any` の方が proto3 ネイティブで明示的。**却下**。
-- **D. 本 RFC (`Any` 拡張 + core/domain 分離)**: 採用。proto3 ネイティブ、core 不変で新分野追加、型安全、`SkillInvocation` 設計意図を実現。
+- **A. Maintain the status quo**: Keep `map<string, string>` and hardcoded construction intents in Core. Rejected: forces Core edits for every new Domain Pack, forfeits schema validation, and leaves `SkillInvocation` dangling.
+- **B. Keep expanding `Intent.payload` oneof in Core for every domain**: Add Mining, Agriculture, and Intralogistics intents directly to `core/intent.proto`. Rejected: turns Core into a monolithic union coupled to every Domain Pack at compile time.
+- **C. Proto2-style `extensions` ranges**: Deprecated/restricted in `proto3`. `google.protobuf.Any` is native, explicit, and standard across `proto3` ecosystems. Rejected.
+- **D. This RFC (`google.protobuf.Any` envelopes + Core / Domain Pack separation)**: Selected. Native `proto3`, zero Core churn when adding new domains, strongly typed schemas, and fulfills the original `SkillInvocation` architecture.
 
 ## Open Questions
 
-著者(@R-Okauchi)の現時点の判断を併記する(レビューで確定):
+Current design resolutions proposed by the author (`@R-Okauchi`) for reviewer confirmation:
 
-- **`Intent` と `SkillInvocation` の関係** → **役割分離して両方残す**を推奨。`SkillInvocation` = Site→機体の **WorkOrder 層**の高レベル typed アクション(本 RFC の中核)。`Intent`(`control.proto`) = **機体内 control 層**(planner→executor)の細粒度。両者は granularity が違うので統合しない。`SkillInvocation` 採用と `Intent` の core 分野漏れ是正は独立に進められる。
-- **`skill_id` namespacing** → **`"<domain>.<skill>"` を本 RFC で固定**(例 `construction.excavate_batch`)。Domain Pack 名は `cap.v0.domains.<x>` と一致させる。
-- **type_url allowlist の広告** → **本 RFC scope 外(将来 RFC)**。`CapabilityManifest` の skill param schema 広告(別議論)と統合して扱うのが筋。当面は実装が allowlist を持つ(security 節参照)。
-- **`TrajectoryRequest` の所在** → **core 据え置き**(汎用: 任意の移動協調エージェントが使う)。`DriveIntent.plan` として参照されるが移設不要。
+- **Relationship between `Intent` and `SkillInvocation`** → **Keep both with distinct architectural roles**. `SkillInvocation` is the Site → Machine **`WorkOrder`-layer** high-level typed task contract, whereas `Intent` (`intent.proto` / `control.proto`) is the intra-machine **planner → executor control-layer** declarative primitive. Because their granularities and lifecycles differ, they remain separate envelopes using the same `Any` extension pattern.
+- **`skill_id` namespacing** → **Standardize on `"<domain>.<skill>"`** in this RFC (e.g., `construction.excavate_batch`), matching the Domain Pack namespace `cap.v0.domains.<domain>`.
+- **Advertising `type_url` allowlists on connection** → **Deferred to a follow-up RFC**, to be unified with `CapabilityManifest` skill parameter schema advertisement. Implementations maintain static per-pack allowlists in the interim.
+- **Placement of `PlanContractWire` / `TrajectoryRequest`** → **Retain in Core**, as path/trajectory contracts apply universally to any mobile cooperative agent (`DriveIntent.plan`).
 
-これらの判断のうち breaking なものは無い(全て additive か非 core)。
+None of these resolutions introduce breaking wire changes.
 
 ## Migration Plan
 
-breaking ではない(additive + deprecation)。ADR-008 により、v0 中の削除・rename・wire type 変更は禁止。
+Non-breaking (additive fields + deprecations, compliant with ADR-008):
 
-1. **v0.(n)**: `SkillInvocation` + `Intent.domain_intent` を追加、`domains/construction/intent.proto` を新設(core の建設 intent と**並存**、core 側は `deprecated`)。`parameters` map を `deprecated` マーク。実装は dual-write(両方 populate)。
-2. **v0.(n+1)**: 全リファレンス実装・主要 Domain Pack が typed path に移行。conformance を typed path 必須へ。
-3. **cap.v1.core boundary**: 最低 2 minor releases の deprecation window 後、次 major package (`cap.v1.core`) でのみ core の建設固有 intent と `parameters` map を削除し、旧 field tags を `reserved` にする。cap.v0.core では削除しない。
+1. **v0.(n)**: Land `SkillInvocation`, `Intent.domain_intent`, and `domains/construction/intent.proto` (coexisting with `deprecated` Core construction intents and `deprecated` `parameters` maps). Reference implementations dual-write both paths.
+2. **v0.(n+1)**: Migrate reference implementations and active Domain Packs primarily to the typed `Any` path; require typed path support in Domain Pack conformance.
+3. **`cap.v1.core` boundary**: After a deprecation window of at least two minor releases, remove deprecated construction intents and `parameters` string maps exclusively in the next major package (`cap.v1.core`) and mark their legacy field tags `reserved`. Never remove them in `cap.v0.core`.
 
 ## Rollout Plan
 
-- Reference 実装: `cap-reference` に `SkillInvocation`/`Any` round-trip を、参照建設実装(construction)に `parameters["dig_reach"]` 等 → `construction.ExcavateBatchParams`(Any) への移行を進める。
-- Conformance: Core に `SkillInvocation.typed_params` と `Intent.domain_intent` の Any round-trip テスト、Construction Domain Pack に typed param/intent テストを追加。
-- Docs: `domain-pack-template.md` に「typed params を `SkillInvocation.typed_params`(Any) で運び、domain intent を `Intent.domain_intent`(Any) で運ぶ」節を追記。
+- **Reference implementation**: Implement `SkillInvocation` / `Any` round-tripping in `cap-reference` and migrate construction parameters (e.g., `parameters["dig_reach"]` → `construction.ExcavateBatchParams` inside `Any`).
+- **Conformance**: Add opaque `Any` round-trip tests to Core conformance and typed parameter/intent tests to Construction Domain Pack conformance.
+- **Documentation**: Update `rfcs/domain-pack-template.md` to specify carrying typed skill parameters in `SkillInvocation.typed_params` (`Any`) and fine-grained domain intents in `Intent.domain_intent` (`Any`).
 
 ## References
 
-- `domains/construction/skills.proto`(既存の正しい型付き param パターン + 宙吊りの `SkillInvocation` 参照)
-- `core/intent.proto`(現状の core 分野漏れ)
-- `rfcs/domain-pack-template.md`, README(多分野前提)
-- `google.protobuf.Any`(proto3 の型消去拡張機構)
-- 類似事例: ROS 2 `action`/`msg` の package 分離、OPC-UA companion specs(コア + 業界別 companion)、AutoSAR の generic + domain profiles
+- `proto/cap/v0/domains/construction/skills.proto` (existing typed parameter pattern and original `SkillInvocation` design note)
+- `proto/cap/v0/core/intent.proto` & `proto/cap/v0/core/skill.proto`
+- `docs/adr/008-versioning.md` (v0 additive-only compatibility policy)
+- `docs/adr/011-domain-pack-architecture.md` & `rfcs/domain-pack-template.md`
+- `google.protobuf.Any` (`proto3` standard type-erased extension envelope)
+- Comparable industry patterns: ROS 2 `action`/`msg` package separation, OPC UA Companion Specifications (Core + industry companions), AUTOSAR generic vs. domain profiles

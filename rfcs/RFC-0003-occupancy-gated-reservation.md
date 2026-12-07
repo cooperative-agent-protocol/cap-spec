@@ -5,174 +5,141 @@ Copyright 2026 CAP Authors
 
 # RFC-0003: Occupancy-gated reservation — entry permits, custody and vacancy
 
+> **Superseded by [RFC-0004: Authority kernel — leased, custodial authority over cells of space](./RFC-0004-authority-kernel.md).**
+> RFC-0003 established the custody principle and occupancy-gated entry permits over pre-registered named conflict zones. [RFC-0004](./RFC-0004-authority-kernel.md) supersedes RFC-0003 by generalizing custodial spatial authority to a site-wide cell partition with a unified `bound(m, c)` relation, epoch-scoped numbered gate attestations, post-freeze witnesses (`AuthorityWitness`), and monotonic-timeline RTT clock-offset bounds, mechanized in Lean 4 (`formal/lean/`) and Z3 (`formal/smt/`). This document is retained as the historical specification accompanying `formal/tla/OccupancyHandover.tla`, `formal/tla/PermitTiming.tla`, `formal/tla/ZoneTable.tla`, and `formal/smt/occupancy_inductive.py`.
+
 | Field | Value |
 |---|---|
 | RFC | 0003 |
 | Title | Occupancy-gated reservation: entry permits, custody and vacancy |
 | Author(s) | R-Okauchi (`@R-Okauchi`) |
-| Status | Proposed |
+| Status | Superseded |
+| Superseded by | [RFC-0004](./RFC-0004-authority-kernel.md) (`Authority kernel: leased, custodial authority over cells of space`) |
 | Created | 2026-11-11 |
-| Last Updated | 2026-11-11 |
+| Last Updated | 2026-12-07 |
 | Related ADR | ADR-008 (versioning: v0 is additive-only) |
 | Related Discussion | (TBD) |
-| Reference Implementation | `cap-coordination-kit` v0.2.0 (`occupancy.py`, `entry_gate.py`, `occupancy_conformance.py`, `scheme_trial.py`); formal model `formal/tla/OccupancyHandover.tla`, `formal/tla/PermitTiming.tla`, results in `formal/tla/family/` |
+| Reference Implementation | `cap-coordination-kit` v0.2.0 (`occupancy.py`, `entry_gate.py`, `occupancy_conformance.py`, `scheme_trial.py`); formal models `formal/tla/OccupancyHandover.tla`, `formal/tla/PermitTiming.tla`, `formal/tla/ZoneTable.tla`, `formal/smt/occupancy_inductive.py`, results in `formal/tla/family/` |
 
 ## Summary
 
-Reservation の所有 (誰が資源を持っているか) と、物理的な占有 (誰がその場所に居るか) は別のものである。v0 の Reservation と
-Handover は所有だけを定めていて、「解放した機体がまだ中に居る」「失効した持ち主がまだ中に居る」場合に、次の機体が入ることを
-妨げない。本 RFC は、資源に **競合領域 (conflict zone)** が結び付いているときの Reservation の意味を定める:
-(1) 領域に入る直前に機体が受け取る **進入許可 (entry permit)**、(2) 解放・失効・受け渡しの後、退避が確かめられるまで元の
-持ち主を **預かり (custody)** に置くこと、(3) 許可の期限の測り方、(4) 裁定役の再起動の規則、(5) 付与が他者の行為で終わった
-ことの知らせ、(6) 機体の側に求める **進入の門 (entry gate)**。ワイヤの変更は追加のみ (ADR-008) で、今の参照実装は既存の欄の
-上の符号化で動いている (下の「Wire encoding」)。
+Logical reservation ownership (who holds a resource record) and physical spatial occupancy (whose machine body stands inside that space) are distinct facts. Baseline `v0` `Reservation` and `Handover` govern logical ownership alone and do not prevent a second machine from entering when a previous holder has released its reservation or had its lease expire while still physically standing inside the zone. This RFC specifies reservation semantics whenever a resource is bound to a physical **conflict zone**: (1) a one-shot **entry permit** obtained immediately before crossing the zone boundary; (2) placing the outgoing holder into **custody** upon release, expiration, or handover until physical vacancy is confirmed; (3) monotonic-clock permit lifetime measurement; (4) arbiter crash-recovery and restart waits; (5) grant-end notifications when a grant is terminated by another party's action; and (6) an onboard **entry gate** required on the machine command path. Wire extensions are strictly additive under ADR-008, and the v0.2.0 reference kit encodes all fields over existing `v0` wire messages (see "Wire encoding" below).
 
 ## Motivation
 
-- フェンシング (`grant_epoch`) は、古い利用者の要求から裁定役の状態を守る。古い利用者の **機体がどこに立っているか** は守らない。
-  mutex を終了時に解放する方式と、退避を確かめないリースは、どちらも 2 台目を中に入れてしまう
-  (`formal/tla/family/`: 90 通りの方式のうち、Site の協調役が持ち主に代わって区画を譲りうるとき S1–S3 を満たす 8 通りは、
-  全部が「裁定あり・期限つきの進入許可の門・退避の確認後に解放」。任意の台数の証明は `formal/smt/occupancy_inductive.py`)。
-- 参照実装の評価で、退避の確認が機体の側にあって時間切れで開くこと、失効が時間窓だけで決まること、進入の瞬間に予約を確かめる
-  ものが機体に無いことが、実際に重なりを生んだ。
-- 利用者 (Site の計画役、機体のオペレータ) は言語モデルでありうる。どんな要求が来ても安全の性質が保たれるには、要求を受ける
-  決定的な部分 (裁定役と進入の門) の規則が仕様として定まっている必要がある。
+- Fencing tokens (`grant_epoch`) protect the arbiter's logical state against stale client requests, **not** against where a halted or disconnected machine's steel body is physically standing. Both release-on-finish mutexes and leases without vacancy confirmation admit a second machine into an occupied zone. Across the 90 protocol design variants evaluated in `formal/tla/family/`, all 8 variants satisfying safety properties S1–S3 when a site coordinator may reclaim or transfer a zone on a holder's behalf share three essential mechanisms: **centralized arbitration, a timed entry-permit gate, and custody release only after confirmed physical vacancy** (proved for unbounded numbers of machines in `formal/smt/occupancy_inductive.py`).
+- Empirical evaluation of earlier coordination implementations demonstrated concrete physical overlaps caused by three design flaws: machine-side vacancy checks failing open on timeout, lease expiration governed purely by wall/time windows, and the absence of an actuator-path gate checking authority at the instant of boundary crossing.
+- Because callers (the Site Agent planner or onboard tactical agent) may be untrusted language models, safety invariants must hold under arbitrary caller requests by fixing deterministic rules at the arbiter and the onboard entry gate.
 
 ## Background
 
-用語は `formal/tla/OccupancyHandover.tla` と同じ。
+Terminology matches `formal/tla/OccupancyHandover.tla`:
 
-- **競合領域**: ある機体の組が同時に居てはならない領域。資源 ID に結び付く。**両立の関係** を持つ
-  (積込の区画では、運搬車どうしは両立しない。積込機は区画の持ち主の運搬車と両立する)。
-- **安全の性質**: S1 両立しない 2 台が同じ領域に同時に居ない / S2 領域に居る機体は、持ち主か預かりとして裁定役が把握している /
-  S3 後の付与で置き換えられた権限では入らない。
-- **追加の保証**: G1 承継が計画されている間、領域の持ち主が空にならない / G2 計画された機体以外には渡らない /
-  G3 待つ機体はいつか入れる / G4 止まった持ち主は、いつか復帰するか領域を失う。
+- **Conflict zone**: A physical region bound to a `resource_id` that incompatible machines must never occupy simultaneously. Equipped with a symmetric **compatibility relation** (e.g., in a loading bay, two haul trucks are mutually incompatible, whereas the loading excavator is compatible with the haul truck currently holding the bay).
+- **Safety properties**:
+  - **S1**: No two incompatible machines physically occupy the same conflict zone simultaneously.
+  - **S2**: Every machine physically inside a conflict zone is tracked by the arbiter as either the current holder or in custody.
+  - **S3**: No machine enters a conflict zone using authority superseded by a subsequent grant.
+- **Liveness and succession guarantees**:
+  - **G1**: While a designated succession is pending, zone ownership never becomes empty.
+  - **G2**: A designated succession transfers ownership exclusively to the designated successor.
+  - **G3**: Every waiting machine eventually enters under weak fairness.
+  - **G4**: A halted holder eventually either recovers or loses its reservation.
 
 ## Detailed Design
 
-以下は、競合領域が結び付いた資源についての規範。領域の無い資源の Reservation は今のまま。
+The rules below are normative for every resource bound to a conflict zone. Resources without an associated conflict zone retain baseline `v0` reservation behavior.
 
-### 1. 進入許可 (entry permit)
+### 1. Entry permit
 
-- 機体は、競合領域の境を越える前に、裁定役から進入許可を受ける。許可は **1 回の進入にだけ** 使える。
-- 裁定役が許可を出すのは次のときだけ: 要求した機体がその資源の持ち主である / 再起動の見張り (下の 4) が開いている /
-  両立しない機体が預かりに居ない。(「両立しない機体の数えている許可が無い」も確かめてよいが、下の 2 の預かりの規則から
-  導かれる: 任意の台数の証明で、外しても不変条件は帰納的のまま。)
-- 期限 (有効期間 `T`、時計の進み方の相対誤差の上限 `ρ`、どちらも配備の値):
-  - 機体は、要求を **送った** 時刻から自分の単調な時計で `T(1−ρ)` の間だけ許可を使えるものとして扱う (受け取った時刻からでは
-    ない)。進入を始めてよいのは、残りが `δ_entry(1+ρ)` 以上のときだけ (`δ_entry` は門の判断から境を越えるまでの上限)。
-  - 裁定役は、付与から自分の単調な時計で `T(1+ρ)` の間、その許可を「使われうる」と数える。
-  - この 2 つで、機体が許可を使いうる実時間の区間は、裁定役が数える区間に含まれる
-    (`formal/tla/PermitTiming.tla`: 送った時刻から測る版は成立、受け取った時刻から測る版と `ρ` を無視する版は反例)。
-  - 期限を壁時計で測ってはならない。機体が再起動したら、持っていた許可は無いものとする。
+- Before crossing into a conflict zone, a machine MUST obtain an **entry permit** from the arbiter. Each permit authorizes **at most a single entry**.
+- The arbiter issues an entry permit if and only if: (a) the requesting machine is the current holder of the resource, (b) the arbiter's post-restart guard window (Section 4) is open, and (c) no machine incompatible with the requester is currently in custody. *(Checking that no incompatible machine has a currently counted permit is also valid, though derivable from the custody invariant in Section 2; removing that redundant conjunct preserves inductiveness in the unbounded Z3 proof.)*
+- Permit lifetime (nominal validity `T` and relative monotonic clock-rate error bound `ρ`, both fixed in deployment configuration):
+  - The machine treats a permit as usable for at most `T(1 − ρ)` on its own monotonic clock **measured from the instant it sent the permit request** (never from the instant it received the reply). Crossing initiation is permitted only while at least `δ_entry(1 + ρ)` of usable time remains (`δ_entry` being the upper bound from gate decision to boundary crossing).
+  - The arbiter counts an issued permit as "potentially usable" for `T(1 + ρ)` on its own monotonic clock measured from the instant of grant.
+  - Together, these two bounds guarantee that the real-time interval during which the machine may exercise the permit is strictly contained within the real-time interval during which the arbiter counts it (`formal/tla/PermitTiming.tla`: request-send-anchored timing holds; reply-receipt-anchored timing and `ρ`-unadjusted timing both admit counterexamples).
+  - Wall-clock time MUST NEVER be used to measure permit lifetimes. Upon any machine process restart, all locally held permits are discarded.
 
-### 2. 預かり (custody) と退避の確認
+### 2. Custody and vacancy confirmation
 
-- 持ち主が解放したとき、失効したとき、受け渡しで持ち主が変わったとき、元の持ち主は **預かり** に入る。
-- 預かりから外れるのは、次の 2 つがそろったときだけ (預かりの規則): (a) 裁定役がその機体の退避を確かめた、(b) その機体に
-  その領域について出した許可で、裁定役がまだ数えているものが 1 つも無い。(b) が無いと、Site の協調役が代わりに解放した
-  (または受け渡した・失効させた) とき、知らせを受け取れない機体 (通信が切れている) が使っていない許可で、外に居ると
-  確かめられた後に入れてしまい、誰にも把握されない (任意の台数の証明の試みで見つかった。模型では 7 歩の反例)。
-- 退避の確認は確定的な包絡で行う: 報告された位置を
-  `ε + v_max·(位置の古さ + 通信の遅れ) + d_brake` だけ膨らませた範囲が領域の外にあること。位置が無い、または古さが上限を超える
-  ときは、退避していないものとする。`ε` は測位の仕様の上限から決める (観測した誤差から決めない)。
-- 退避は、それぞれが前より新しい位置の報告に基づく `k` 回の連続した観測がどれも外を示したときに確かめてよい (`k` は配備の値、
-  既定 1)。誤差に上限の無い測位では、誤確認の確率を下げる。ただし誤差が時間的に相関すると効きは小さい (相関 0.9 では
-  3 回でも必要な余裕は 1 割しか減らない)。確認の記録には、観測の回数と位置の古さを残す。
-- 両立しない機体が預かりに居る間、裁定役は新しい付与も進入許可も出さない。
-- 論理的な解放そのものは受け付けてよい (利用者が早すぎる解放を要求しても、預かりが次の機体を止める)。
+- Whenever a holder releases a reservation, has its reservation expired, or transfers ownership via handover, the outgoing holder enters **custody**.
+- A machine leaves custody if and only if **both** conditions hold (**the custody rule**):
+  - **(a)** the arbiter confirms physical vacancy of that machine outside the conflict zone, and
+  - **(b)** zero entry permits previously issued to that machine for that zone are still counted as potentially usable by the arbiter.
+  *(Omitting condition (b) creates a 7-step safety counterexample found during unbounded proof construction: if the Site coordinator releases, hands over, or expires a reservation while the outgoing machine is temporarily disconnected outside the zone, the arbiter confirms vacancy while an unexercised permit is still live, allowing the disconnected machine to enter afterward untracked.)*
+- Physical vacancy is confirmed against a conservative deterministic envelope: the machine's reported pose inflated by
+  `ε + v_max · (pose_age + comm_delay) + d_brake`
+  must lie completely outside the conflict zone. Missing poses or pose ages exceeding the staleness bound MUST be treated as *not vacant*. Here `ε` is fixed from the localization subsystem's specified error bound (never estimated optimistically from recent sample residuals).
+- Deployments MAY require `k` consecutive observations—each derived from a strictly fresher pose report—all lying outside the zone before confirming vacancy (`k` configurable, default `1`). For unbounded-tail localization errors this reduces false-vacancy probability, though temporal error correlation limits the gain (at autocorrelation `0.9`, `k = 3` reduces required spatial margin by only ~10%). Confirmation audit records log both observation count and pose age.
+- While any incompatible machine remains in custody, the arbiter issues neither a new reservation grant nor an entry permit.
+- Logical release requests themselves are always accepted immediately: even if an untrusted caller releases prematurely while still inside the zone, custody blocks any incompatible machine from entering until physical exit is confirmed.
 
-### 3. 失効
+### 3. Expiration
 
-- 持ち主が沈黙したとき、裁定役がその付与を失効させてよいのは、その機体の数えている許可が 1 つも無いときだけ。
-- 失効した機体は預かりに入る (上の 2)。失効で預かりに入れない方式 (退避を確かめないリース) は S1・S2 を満たさない。
-- 時計の前提 (上の 1 の `ρ`) は、預かりの規則の (b) を通じて、Site が区画を譲りうる全部の方式の安全に要る (失効を使わない
-  方式でも)。`ρ` を保証できない配備では、Site は持ち主に代わって区画を譲ってはならない: 持ち主の確認を待つか、人が外す。
+- When a holder falls silent, the arbiter MAY expire its grant **only after** zero entry permits issued to that holder remain counted.
+- An expired holder transitions into **custody** (Section 2). Expiring a lease without placing the holder into custody violates both S1 and S2.
+- The clock-rate assumption (`ρ` in Section 1) is required via custody condition (b) across **every** scheme in which the Site coordinator may reclaim or transfer a zone on a holder's behalf—even when timeout expiration is disabled. In deployments unable to bound `ρ`, the Site coordinator MUST NOT unilaterally release or transfer a holder's zone; release must await explicit holder confirmation or manual operator clearance.
 
-### 4. 裁定役の再起動
+### 4. Arbiter crash recovery and restart
 
-- 付与・受け渡し・進入許可は、効果が出る前に日誌に書いて同期する。書けなければ断る。
-- `grant_epoch` は (起動の識別子, 世代) の組とする。起動の識別子は起動ごとに新しい乱数で、同じ起動の中で世代は単調に増える。
-- 日誌があれば、持ち主・預かり・世代・数えている許可を戻す (許可は戻した時刻から `T(1+ρ)` 数え直す)。
-- 日誌を失ったら、全部の領域を閉じる: `T(1+ρ)` が経つまで待ち、その後、把握している全機体の退避を確かめてから開く。
-  この待ちは起動の識別子の有無によらず要る (再接続していない機体は再起動を知らず、手元の許可を有効とみなす)。
-- 日誌は、領域を閉じているか (待ちの段階) も記録する。閉じている間に再起動したら、日誌の有無によらず、閉じたまま両方の待ちを
-  最初からやり直す。待ちの間に書いた日誌には、中に居るかもしれない機体が載っていないので、それを読んで開いてはいけない
-  (2026-11-13、再起動を 2 回まで許し、そのたびに日誌を残すか失うかを選べる模型で見つかった: 以前の規則では、日誌を失った
-  再起動の待ちの最中にもう一度再起動すると、待ちの間に書いた日誌を読んで直ちに開き、前の持ち主が中に居るまま次の機体が入った)。
+- Every grant, handover, and entry permit MUST be written and `fsync`ed to a durable journal before taking effect or leaving the arbiter. If journaling fails, the request is refused.
+- `grant_epoch` is structured as a `(boot_id, generation)` pair, where `boot_id` is a fresh random identifier per arbiter boot and `generation` increments monotonically within each boot.
+- When restarting **with an intact journal**, the arbiter restores holders, custody sets, generation counters, and counted permits (resetting each restored permit's remaining arbiter count window conservatively to a full `T(1 + ρ)` from recovery time).
+- When restarting **without a journal (journal loss)**, the arbiter closes all conflict zones, waits `T(1 + ρ)` on its monotonic clock so all pre-crash permits expire, and then confirms physical vacancy of every known machine before reopening. This `T(1 + ρ)` wait is mandatory even with random `boot_id`s because disconnected machines unaware of the restart continue honoring unexpired pre-crash permits.
+- The durable journal MUST also record whether zones are currently closed in a post-loss recovery wait. If the arbiter restarts *again* while closed in a recovery wait—regardless of whether the intermediate journal survived—it MUST remain closed and restart both the `T(1 + ρ)` wait and vacancy confirmation from scratch. *(Discovered on 2026-11-13 in the two-restart mixed-journal TLC model: an intermediate journal written during the wait lacks pre-loss occupancy records, so trusting it on a second restart prematurely reopens the zone while a pre-loss holder still stands inside.)*
 
-### 5. 指名した承継と、付与の終わりの知らせ
+### 5. Designated succession and grant-end notification
 
-- 計画が次の機体を指名しているとき、解放と失効は、その機体への受け渡しとして 1 歩で行う (領域の持ち主が空にならない。
-  元の持ち主は預かりに入る)。指名された機体以外の要求は断る。
-- 付与が持ち主以外の行為で終わったとき (Site の協調役が代わりに解放した、受け渡した、失効させた)、裁定役は元の持ち主に
-  それを知らせる (終わった付与の `grant_epoch` を添える)。機体は、その世代の付与の記憶と許可を捨てる。
-  知らせが届かない場合に備えて、機体の門は期限つきの許可に依るべきである (付与の記憶だけに依る門は、知らせを失うと古い
-  記憶で動く)。
+- When a work plan designates the next successor machine, release or expiration executes atomically as a single-step handover to that designated successor (ownership never becomes empty, satisfying G1, while the outgoing holder enters custody). Requests from non-designated machines are refused (satisfying G2).
+- Whenever a grant ends due to an action by someone other than the holder itself (coordinator release, handover, or expiration), the arbiter sends an unsolicited grant-end notification carrying the terminated `grant_epoch`. Upon receipt, the former holder discards cached grant state and permits for that epoch. Because notifications may be lost on the network, the onboard gate MUST rely on bounded-lifetime entry permits rather than cached grant state alone.
 
-### 6. 機体の進入の門 (entry gate)
+### 6. Onboard machine entry gate
 
-機体の実装への要求。門は走行の指令が駆動へ書かれる経路の上に置き、利用者 (言語モデルを含む) から迂回できないこと。
+Normative requirements on the machine implementation. The entry gate MUST sit directly on the drive-command execution path so no caller (including any onboard or remote LLM) can bypass it:
 
-- 指令ごとに確かめる (最初の 1 回だけではない)。確かめの間隔の上限 `τ_check` を持つ。
-- 判定は「この指令を今書き、次の確かめで停止を書いたとき、止まるまでに通りうる所」で行う (指令の遅れ・加減速の上限・`τ_check`
-  を含む)。権限の無い領域にその経路が入る指令は、遅くして書くか、書かない。直線の先読みでは足りない。
-- 通した指令は 1 周期だけ有効。次の確かめが `τ_check` 以内に来なければ、門が自分で停止を書く。
-- 権限なしに領域の中に居る機体と、領域の中で Site との接続が運転のリースより長く切れている機体は、外へ向かう動きだけを許す。
-- 進入のたびに、使った権限 (世代) を記録する。
+- Evaluates **every** drive command cycle (not merely once upon initial zone entry), enforcing an upper bound `τ_check` between consecutive gate evaluations.
+- Evaluates the **full stopping envelope**: all points reachable before full rest if the current command executes for one `τ_check` cycle and maximum braking is commanded at the next check (accounting for actuation latency, acceleration/braking bounds, and `τ_check`). Any command whose stopping envelope intersects an unauthorized conflict zone MUST be scaled down in speed or blocked; straight-line point lookahead is insufficient.
+- Each approved command is valid for a single control cycle only; if the next gate check does not arrive within `τ_check`, the gate autonomously commands braking to rest.
+- A machine standing inside a conflict zone without active authority—or whose link to the Site has been disconnected longer than its operational lease—permits **strictly outbound motion** exiting the zone.
+- Logs the exercised `grant_epoch` on every boundary entry for conformance auditing.
 
-### 7. 領域の表 (zone table) — 門が領域を知るまで許可を出さない
+### 7. Zone table — no grants or permits until gates acknowledge current zones
 
-門が機体を領域の外に留められるのは、その領域を知っているときだけである。模型 (`OccupancyHandover`) は門が領域を知っている
-ことを前提にしているので、実装は次の規則でその前提を満たす (`formal/tla/ZoneTable.tla`)。
+An onboard gate can keep a machine outside a conflict zone only if the gate knows that zone's geometry. To discharge the formal model's shared-zone assumption (`OccupancyHandover`), implementations enforce the **zone-table synchronization protocol** verified in `formal/tla/ZoneTable.tla`:
 
-- 門は領域を裁定役の表からだけ受け取る。作業指示の引数など、計画役 (言語モデルでありうる) が書ける経路から領域や付与の
-  知らせを受け取ってはならない (参照実装の非干渉の検査で、計画役の作業指示が門の見る区域を動かせる経路が見つかった)。
-  自由文の対話 (AgentDialogue) は中継と記録だけで、裁定役と門の状態を変えない。
-- 裁定役は領域の表を持ち、領域を足す・変えるたびに版を上げる。表は (起動の識別子, 版) で名指す。
-- 裁定役は、声を聞いた全部の機体に表を送る。機体は、門が従っている表 (起動の識別子と版) をハートビートごとに知らせる
-  (状態の報告なので、1 つ失われても次で補われる)。表を持たない門は、そのことを知らせる。
-- 表を受け取っていない門、判定に使う位置を持たない門は、どの走行の指令も通さない (知らない領域には留められないので、
-  開く側には倒さない)。
-- 裁定役は、ある領域の付与も進入許可も、その領域に入れない他の全部の既知の機体が「今の形の領域を含む、今の起動の表」を
-  知らせてくるまで出さない。
-- 門は、同じ起動の古い版の表と、すでに置き換えた起動の表を捨てる。
-- 再起動: 日誌があれば、領域も日誌から戻す (新しい起動の最初の表に領域が入っている)。日誌を失ったら、裁定役は
-  `T(1+ρ)` の待ちが終わるまで表を送らない。新しい起動の表はまだ空かもしれず、それを受け取った門は、前の起動の許可が
-  まだ使える間に領域を手放してしまうからである (この反例は模型が見つけた)。
-- 領域を動かさない規則: 裁定役は、持ち主が居る・退避の確認待ちの機体が居る・使われうる進入許可が出ている領域を、動かさない
-  (登録し直しの要求は断り、登録済みの領域がそのまま立つ)。登録済みの領域から 0.1 m 以内 (中心と半径) の登録し直しは、
-  同じ領域として扱い、表の版を上げない。積込機の位置の報告は止まっていても cm の単位で揺れるので、これが無いと
-  報告のたびに全部の門が新しい表を確認し直すことになる (参照実装の物理の試行で起きた)。
-- 前提: ストリームは順序を保つ (機体の再起動は新しいストリームで始まる)。
-- 残る前提: 領域を登録する時点で、その領域に入れない機体が中に居ないこと (居た場合の扱いは本 RFC の外)。
+- Gates accept conflict-zone definitions **exclusively** from the arbiter's authoritative zone table—never from planner-writable channels such as `WorkOrder` parameters (non-interference auditing of an early prototype uncovered a path where planner work-order arguments shifted the gate's guarded region). Free-text `AgentDialogue` is strictly relayed and logged without mutating arbiter or gate state.
+- The arbiter maintains a versioned zone table identified by `(boot_id, version)`, incrementing `version` whenever a zone is added or modified.
+- The arbiter broadcasts the zone table to all heard machines, and each machine reports the `(boot_id, version)` currently enforced by its gate in every `Heartbeat` (state-based reporting heals packet loss automatically). A gate holding no table reports unset.
+- A gate holding no zone table—or lacking valid localization—blocks **all** drive commands (failing closed rather than driving blindly through unknown zones).
+- The arbiter issues neither a reservation grant nor an entry permit for a zone until **every** other known machine incompatible with entering that zone has acknowledged a zone table from the **current `boot_id`** containing the zone's current geometry.
+- Gates discard zone tables from superseded `boot_id`s or older `version`s within the same `boot_id`.
+- **Restart interaction**: When recovering with an intact journal, zones are restored into the initial table of the new boot. When recovering from **journal loss**, the arbiter MUST NOT broadcast a new (potentially empty) zone table until the `T(1 + ρ)` wait completes—otherwise a gate receiving an empty table under the new `boot_id` would drop pre-crash zone boundaries while another machine's pre-crash permit is still live (counterexample found by TLC).
+- **Immutability while active & jitter hysteresis**: The arbiter refuses re-registration mutations to any zone that currently has a holder, a machine in custody, or a counted entry permit. Re-registrations within `0.1 m` (center and radius) of an existing zone are treated as idempotent no-ops without bumping `version`, preventing centimeter-level stationary GNSS jitter on a loading excavator from triggering continuous fleet-wide table re-acknowledgement stalls.
+- Transport assumption: per-session streams preserve FIFO order (a machine restart opens a fresh stream).
+- Residual deployment assumption: when a conflict zone is registered for the very first time, no incompatible machine is already standing inside it.
 
-### 8. 身元
+### 8. Identity
 
-- 各ストリームは、開いた機体の身元に結び付ける。他の機体の名での要求・解放・受け渡しは断る。
-- 安全 (S1–S3) は身元に依らない: 他の機体の名での解放や受け渡しは、Site の協調役の解放と同じく、元の持ち主を預かりに入れ、
-  上の 2 の規則が入れなくなるまで把握し続ける。身元は可用性のため (他の機体に区画を奪われない) に要る。安全が依るのは、
-  許可がそれを出された機体にだけ届き、偽れないこと。
+- Each transport session is bound to the authenticated identity of the connecting machine (e.g., mTLS certificate CN per ADR-006); requests, releases, or handovers naming a different `machine_id` are refused.
+- Remarkably, **safety properties S1–S3 do not depend on sender identity for release/handover**: an unauthorized release or handover behaves identically to a coordinator-initiated release, placing the former holder into custody until physical vacancy and permit expiry are satisfied (Section 2). Identity is required for **availability** (preventing peers from grieving reservations) and **permit delivery authenticity** (ensuring permits cannot be forged or delivered to the wrong machine).
 
-### Wire encoding (v0、追加なし)
+### Wire encoding (`v0`, zero schema changes)
 
-今の参照実装は、既存の欄だけで次のように符号化している。
+The `v0.2.0` reference kit encodes the protocol purely over existing `cap.v0` fields:
 
-| 意味 | 符号化 |
+| Semantic operation | `v0` wire encoding |
 |---|---|
-| 進入許可の要求 | `ReservationRequest` で `reason = "entry_permit"`、`holder_id` = 要求した機体 |
-| 進入許可 | `ReservationStatus` で `state = GRANTED`、`reason = "entry_permit"`、`grant_epoch` = 許可の世代 |
-| 進入許可の拒否 | `ReservationStatus` で `state = DENIED`、`reason` に理由 |
-| 世代 | `grant_epoch` (uint64) の上位 32 bit = 起動の識別子、下位 32 bit = 世代 |
-| 領域の表 | 要求への答えでない `ReservationStatus` (`reservation_id`・`resource_id` 空)、`reason = "cap.zone-table:" + JSON {boot, version, zones: [{resource_id, x, y, radius_m, compatible}]}` |
-| 門が従っている表の報告 | `Heartbeat.health` の `cap.zone_table` = `"<boot>:<version>"` (表を持たなければ欄なし) |
-| 付与の終わりの知らせ | 要求への答えでない `ReservationStatus` (`reservation_id` 空)、`state = RELEASED` または `EXPIRED`、`holder_id` = 元の持ち主、`grant_epoch` = 終わった付与の世代 |
+| Entry permit request | `ReservationRequest` with `reason = "entry_permit"`, `holder_id` = requesting machine |
+| Entry permit grant | `ReservationStatus` with `state = GRANTED`, `reason = "entry_permit"`, `grant_epoch` = permit epoch |
+| Entry permit denial | `ReservationStatus` with `state = DENIED`, `reason` = refusal explanation |
+| Boot + generation epoch | `grant_epoch` (`uint64`): upper 32 bits = `boot_id`, lower 32 bits = monotonic `generation` |
+| Zone table broadcast | Unsolicited `ReservationStatus` (empty `reservation_id` and `resource_id`), `reason = "cap.zone-table:" + JSON {boot, version, zones: [{resource_id, x, y, radius_m, compatible}]}` |
+| Gate table acknowledgement | `Heartbeat.health` entry `"cap.zone_table" = "<boot>:<version>"` (omitted when gate holds no table) |
+| Grant-end notification | Unsolicited `ReservationStatus` (empty `reservation_id`), `state = RELEASED` or `EXPIRED`, `holder_id` = outgoing holder, `grant_epoch` = terminated epoch |
 
-### Proto schema changes (提案、未適用)
+### Proto schema changes (proposed, superseded before application)
 
-上の符号化は `reason` の文字列に意味を載せている。v0.x で次を **追加のみ** で足すことを提案する (受け手が知らなければ今の符号化に
-落ちる):
+To avoid overloading `reason` strings, the following strictly additive `v0.x` fields were proposed (superseded in practice by `proto/cap/v0/core/authority.proto` in [RFC-0004](./RFC-0004-authority-kernel.md)):
 
 ```protobuf
 message ReservationRequest {
@@ -191,7 +158,7 @@ message ReservationStatus {
 
 ### State machine changes
 
-持ち主の状態機械に「預かり」が加わる。
+Adds the `Custody` and `HeldByNext` states to the resource ownership state machine:
 
 ```mermaid
 stateDiagram-v2
@@ -206,56 +173,42 @@ stateDiagram-v2
 
 ### Wire compatibility
 
-- 競合領域を登録しない配備は影響を受けない。
-- 進入許可を知らない機体は許可を求めない。裁定役は付与だけで動く (その機体は「付与の記憶に依る門」または門なしの方式になり、
-  下の表の保証しか持たない)。
-- `grant_epoch` の上位 32 bit を見ない受け手には、世代が大きな数に見えるだけで、大小の比較は同じ起動の中で保たれる。
+- Deployments without registered conflict zones are completely unaffected.
+- Legacy machines unaware of entry permits never request permits; the arbiter falls back to grant-only behavior (providing only the weaker guarantees of the un-gated rows in the verification table below).
+- Legacy receivers that treat `grant_epoch` as a flat `uint64` still observe monotonically increasing values within a single arbiter boot.
 
 ## Formal verification
 
-`formal/tla/OccupancyHandover.tla` (方式の族)、`formal/tla/family/` (結果)。2 台・3 世代・再起動 1 回の範囲 (安全な方式は 3 台でも
-再検査)。
+Modeled in `formal/tla/OccupancyHandover.tla` (parameterized family of 90 protocol schemes) with full results recorded in `formal/tla/family/` and `formal/tla/RESULTS.md` across 2 machines, 3 generations, and 1 restart (all safe schemes additionally re-verified for 3 machines):
 
-| 方式 | S1–S3 (Site の解放あり、日誌あり) | 同 (日誌なし) | S1–S3 (持ち主の解放だけ、日誌あり) | G1・G2 | G4 |
+| Scheme | S1–S3 (Coordinator release, durable journal) | S1–S3 (Coordinator release, journal loss) | S1–S3 (Holder-only release, durable journal) | G1 & G2 | G4 |
 |---|---|---|---|---|---|
-| mutex、終了時に解放 | × | × | × | – | – |
-| mutex group、退出で解放 | × | × | ✓ | × | – |
-| 更新とフェンシング付きのリース | × | × | × | – | – |
-| リース + 退避の確認 | ✓ | ✓ | ✓ | × | ✓ |
-| 本 RFC の全部 (待ち行列・期限つき許可・退避後に解放・預かりへの失効・指名) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Mutex, release on finish | × | × | × | – | – |
+| Mutex group, release on physical exit | × | × | ✓ | × | – |
+| Lease with renewal and fencing token | × | × | × | – | – |
+| Lease + physical vacancy confirmation | ✓ | ✓ | ✓ | × | ✓ |
+| **Full RFC-0003** (queue, timed entry permit, custody until vacant, expiry into custody, designated successor) | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-G4 は再起動なしで検査した (公平性の下で、故障した機体はいつか撤去される)。
-
-再起動を 2 回まで許し、そのたびに日誌を残すか失うかを選べるようにした検査 (`--setting mixedSmall`、2 台・機体の故障なし・
-世代 2): 上の安全な 8 通りはどれも S1–S3 を満たす (指名の 4 通りは G1・G2 も)。2026-11-13 より前の規則 (日誌を見つけたら
-中身によらず開く) では、本 RFC の全部とリース + 退避の確認が S1–S3 を破る (結果は `formal/tla/RESULTS.md`)。
-
-前提を外した結果 (Site の解放あり、安全な 8 通りについて): 退避の確認が健全でない (A2 なし)、時計の前提が無い (A4 なし、日誌が
-あっても)、預かりの規則の (b) が無い、日誌を失った後の待ちが無い (起動の識別子があっても) — どれでも 8 通りとも安全でない。
-身元が無い (A5 なし) ときは 8 通りとも安全のまま (指名の 4 通りは G1・G2 も)。
-任意の台数・領域・許可について、上の規則 (門と 1 回限りの許可、持ち主への許可、預かりの規則、許可の期限の補題、健全な退避の
-確認、再起動の待ち) で S1–S3 が成り立つ: `formal/smt/occupancy_inductive.py` (不変条件 10 本、15 行為、150 課題を Z3 で確認)。
-
-領域の表 (`formal/tla/ZoneTable.tla`、2 台・再起動 1 回・表の版 2・領域の形 2 通り): 上の規則で「許可を持つ機体が居る間、
-他の機体の門は確かめなしにその領域へ通さない」が成り立つ (50,712,315 状態)。確認を待たずに許可を出す・表の無い門が通す・
-日誌を失った再起動の直後に表を送る、のどれでも反例が出る。
+- **Liveness G4** was verified in failure-injected runs without arbiter restarts (under weak fairness, a halted holder is eventually cleared).
+- **Double-restart mixed-journal verification** (`--setting mixedSmall`, up to 2 arbiter restarts choosing non-deterministically between intact journal and journal loss on each restart, 2 machines, 2 generations): All 8 safe schemes satisfy S1–S3 (and the 4 designated-successor schemes also satisfy G1 and G2). Under the pre-2026-11-13 rule (reopening immediately whenever a readable journal file existed without checking whether it was written mid-wait), both Full RFC-0003 and Lease + Vacancy violated S1–S3 (`formal/tla/RESULTS.md`).
+- **Necessity of assumptions** (across all 8 safe schemes under coordinator release): Dropping sound vacancy confirmation (A2), dropping the monotonic clock-rate bound (A4, even with an intact journal), dropping custody condition (b), or dropping the post-journal-loss wait (even with random `boot_id`s) renders **all 8 schemes unsafe**. Dropping sender identity on release/handover (A5) leaves **all 8 schemes safe** (and preserves G1/G2 on the 4 designated-successor schemes).
+- **Unbounded-fleet SMT proof** (`formal/smt/occupancy_inductive.py`): Proves S1–S3 as an inductive invariant (10 invariant conjuncts, 15 actions, 150 proof obligations verified UNSAT in Z3) for arbitrary numbers of machines, conflict zones, and permits.
+- **Zone-table synchronization model** (`formal/tla/ZoneTable.tla`, 2 machines, 1 restart, 2 table versions, 2 zone geometries — **50,712,315 states** explored): Proves that while any machine holds a usable permit for a zone, no incompatible peer's gate permits unguarded entry into that zone. Issuing permits before peer table acknowledgement, failing open when a gate holds no table, or broadcasting an empty table immediately after journal loss each produce concrete TLC counterexamples.
 
 ## Conformance
 
-`cap-conformance` に足す試験 (提案): 預かり中の進入許可の拒否 / 許可の数えている間の付与の拒否 / 許可が数えられている
-機体を預かりから外さない / 失効は許可が切れてから /
-受け渡しで送り手が預かりに入る / 日誌を失った再起動の後の待ち / 他の機体の名での要求の拒否 / 付与の終わりの知らせ。
-記録からの検査は `cap-coordination-kit` の `occupancy_conformance.py` (裁定役の記録・門の記録・真の位置を模型の規則で追い直す)。
+Proposed `cap-conformance` test cases: denying entry permits while an incompatible peer is in custody; denying grants while an incompatible permit remains counted; retaining custody while a machine's permit remains counted; deferring expiration until counted permits lapse; placing the outgoing holder into custody on handover; enforcing the post-journal-loss wait; rejecting cross-machine impersonated requests; and emitting grant-end notifications. Offline trace replay auditing is implemented in `occupancy_conformance.py` (`cap-coordination-kit`), checking recorded arbiter logs, gate logs, and ground-truth trajectories against the formal transition relation.
 
 ## Alternatives considered
 
-- **退避の確認を機体の側に置く** (元の実装): 相手の位置を自己申告で読み、時間切れで開く。失敗したときに開く側に倒れる。
-- **フェンシングだけ**: 裁定役の状態は守るが、機体の位置は守らない (上の表の 3 行目)。
-- **起動の識別子だけで日誌なしの再起動を安全にする**: 再接続していない機体が古い許可を持ち続けるので足りない (上の 4)。
+- **Machine-side vacancy checks with timeout fail-open** (legacy prototype): Relied on peer self-reported poses and opened on timeout—failing open into collisions under packet loss or stalls.
+- **Fencing tokens alone**: Protects arbiter records against stale writes but fails to guard physical space (row 3 of the verification table).
+- **Random `boot_id`s without a post-loss wait**: Insufficient because disconnected machines continue exercising unexpired pre-crash permits until `T(1 + ρ)` elapses (Section 4).
 
 ## Unresolved questions
 
-- `ε` を確定的に置けない測位では、保証は確率的になる (重なりの確率 ≤ 誤差が `ε` を超える確率)。誤差の広がりと時間相関から
-  余裕と `k` を決める表の規範化。退避の確認を、出ていく機体の自己申告に依らないセンサで行う構成の規範。
-- 領域が円でない場合 (掃く体積、運搬路、交差点) の包絡。
-- 裁定役の複製。
+*(Note: All three items below motivated and are addressed by [RFC-0004](./RFC-0004-authority-kernel.md).)*
+
+- Normative tables mapping unbounded-tail localization distributions and temporal error autocorrelation to spatial margin `ε` and confirmation count `k`, as well as external-sensor vacancy witnesses independent of the exiting machine's self-reports (resolved via post-freeze `AuthorityWitness` and Shape-Pose Sieve certificates in RFC-0004 Section 4).
+- Non-circular conflict geometry—swept arm volumes, haul corridors, and arbitrary intersections (resolved via site-wide cell partitions in RFC-0004).
+- Replicated fault-tolerant arbiters.

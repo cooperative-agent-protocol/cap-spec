@@ -1,34 +1,41 @@
-name: RFC & Formal English Hygiene
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 CAP Authors
+
+name: Repository English Hygiene
 
 on:
   push:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   english-hygiene:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify English-only text in proto, rfcs, and formal proofs
+      - name: Verify zero CJK characters across all tracked files
         run: |
           python3 - << 'PY'
-          import re, sys
+          import re, subprocess, sys
           from pathlib import Path
 
           cjk = re.compile(r"[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f]")
+          tracked = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
           bad = []
-          for folder in ("proto", "rfcs", "formal"):
-              for p in sorted(Path(folder).rglob("*")):
-                  if not p.is_file() or ".lake" in p.parts or "__pycache__" in p.parts:
-                      continue
-                  try:
-                      text = p.read_text(encoding="utf-8")
-                  except Exception:
-                      continue
-                  if cjk.search(text):
-                      bad.append(p.as_posix())
+          for rel in sorted(tracked):
+              p = Path(rel)
+              if not p.is_file():
+                  continue
+              try:
+                  text = p.read_text(encoding="utf-8")
+              except UnicodeDecodeError:
+                  continue
+              if cjk.search(text):
+                  bad.append(p.as_posix())
           if bad:
-              sys.exit(f"Non-English CJK characters found in: {bad}")
-          print("English hygiene check passed.")
+              sys.exit(f"Non-English CJK characters found in {len(bad)} file(s): {bad}")
+          print(f"English hygiene check passed across {len(tracked)} tracked files (0 CJK matches).")
           PY

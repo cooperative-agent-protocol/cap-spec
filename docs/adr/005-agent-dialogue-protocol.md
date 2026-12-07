@@ -11,94 +11,93 @@ Accepted
 
 ## Context
 
-M3 までの CAP は WorkOrder / ProgressEvent / HandoverEvent による命令・報告型の通信のみを
-サポートしていた。Machine Agent は Site Agent の指示を受けてスキルを実行し、進捗を報告する
-受動的な存在であった。
+Through Milestone M3, CAP supported strictly top-down command-and-report flows via `WorkOrder`, `ProgressEvent`, and `HandoverEvent`. Machine Agents acted purely as passive skill executors carrying out Site Agent directives and reporting completion ratios.
 
-しかし、現場では:
-- 機械側で検知した状況変化を即時に伝え、Site Agent に判断材料を提供したい
-- 機械が軽微な判断（掘削速度の微調整など）を自律的に行い、重要な判断のみ承認を求めたい
-- 機械が計画変更を提案できるようにしたい（例: 土質変化による掘削方法の変更提案）
+In real field operations, however:
 
-これらを実現するため、Machine Agent に LLM（デフォルト）または SLM を搭載し、構造化された対話プロトコルを導入する。
+- Machines detect local environmental changes (such as unexpected soil hardness or haul-road obstructions) and need to convey structured situational context to the Site Agent immediately.
+- Machines should perform minor tactical adjustments autonomously (e.g., feed/digging rate micro-tuning) while escalating task-altering decisions for explicit approval.
+- Machines should be able to propose plan modifications (e.g., recommending shallower cut depth upon hitting a clay stratum).
+
+To enable bidirectional tactical coordination without compromising actuator safety, Machine Agents host an advisory LLM or SLM and communicate via a structured Agent Dialogue Protocol.
 
 ## Decision
 
-**3 層アーキテクチャと Agent Dialogue Protocol を導入する。**
+**Adopt the 3-Layer LLM Architecture and the structured Agent Dialogue Protocol.**
 
-### 3 層アーキテクチャ
+### 3-Layer Architecture
 
-| 層 | 配置 | モデル | 役割 | 制御権 |
-|----|------|--------|------|--------|
-| [A] 戦略層 | Site Agent | 大規模 LLM (Claude/GPT) | 全体計画・スケジューリング・対話解釈 | TaskGraph / WorkOrder |
-| [B] 戦術層 | Machine Agent | LLM/SLM (Claude Haiku / Gemini Flash / Phi-3 等) | 状況判断・状態記述・提案 | **Advisory のみ** |
-| [C] 実行層 | Safety Supervisor | なし (deterministic) | 100Hz 制御・安全停止 | Actuator 直接制御 |
+| Layer | Host | Model | Responsibility | Control Authority |
+|-------|------|-------|----------------|-------------------|
+| [A] Strategic Layer | Site Agent | Large LLM (e.g., GPT-4 / Gemini Pro) | Site-wide planning, scheduling, dialogue interpretation | `TaskGraph` / `WorkOrder` |
+| [B] Tactical Layer | Machine Agent | LLM/SLM (e.g., Gemini Flash / GPT-4o-mini / Phi-3) | Situation assessment, state description, proposals | **Advisory only** |
+| [C] Execution Layer | Safety Supervisor | None (deterministic) | 100 Hz control, motion inhibit, safe stop | Direct actuator gating |
 
-**モデルの制約: Layer [B] のモデル（LLM/SLM）は actuator に直接指令を出さない。**
-すべてのアクチュエータ制御は Layer [C] の deterministic 層を経由する。
+**Core safety constraint: Layer [B] models (LLM/SLM) NEVER command actuators directly.**
+All physical motion and actuator control pass exclusively through deterministic Layer [C] supervision.
 
 ### Dialogue Protocol
 
-新規 proto: `dialogue.proto`
+Defined in `proto/cap/v0/core/dialogue.proto`:
 
-**メッセージ型:**
-- `SituationReport` — Machine → Site: 現在の状況報告（自然言語 + 構造化 facts）
-- `LocalDecision` — Machine → Site: 機械が行った/提案する判断
-- `PlanProposal` — Machine → Site: 計画変更提案
-- `DialogueMessage` — 個々のメッセージ（intent + content + provenance）
-- `AgentDialogue` — 対話エンベロープ（dialogue_id + 参加者 + メッセージ列）
+**Message Types:**
+- `SituationReport` — Machine → Site: Current tactical situation report (natural-language summary + structured `observed_facts`)
+- `LocalDecision` — Machine → Site: Tactical adjustment executed (`MICRO`) or proposed for approval (`TASK` / `CROSS_TASK`)
+- `PlanProposal` — Machine → Site: Proposed modification to the active task or work plan
+- `DialogueMessage` — Individual turn carrying `intent`, typed content, and `DialogueProvenance`
+- `AgentDialogue` — Conversation envelope (`dialogue_id`, `participant_ids`, `task_id`, ordered `messages`)
 
-**DialogueIntent:**
-- SITUATION_REPORT: 状況報告
-- LOCAL_DECISION: ローカル判断
-- PLAN_PROPOSAL: 計画提案
-- ACKNOWLEDGEMENT: 受領確認
-- INSTRUCTION: Site Agent からの指示
-- QUERY: 質問
+**`DialogueIntent` Values:**
+- `SITUATION_REPORT`: Field situation report
+- `LOCAL_DECISION`: Local tactical decision or approval request
+- `PLAN_PROPOSAL`: Plan modification proposal
+- `ACKNOWLEDGEMENT`: Receipt acknowledgement
+- `INSTRUCTION`: Directive from the Site Agent
+- `QUERY`: Clarification request
 
-### LocalDecisionScope（自律性スコープ）
+### `LocalDecisionScope` (Autonomy Scope Governance)
 
-| Scope | 説明 | 承認 |
-|-------|------|------|
-| MICRO | パラメータ微調整（掘削速度、旋回速度など） | 不要 — 自律実行可 |
-| TASK | 現在タスクに影響する判断（掘削方法変更、一時停止など） | **Site Agent 承認必須** |
-| CROSS_TASK | 複数タスク/他機械に影響（スケジュール変更提案など） | **Site Agent 承認必須** |
+| Scope | Description | Approval Requirement |
+|-------|-------------|----------------------|
+| `MICRO` | Fine-grained parameter tuning (e.g., dig cycle speed, swing rate within envelope) | Not required — autonomous execution permitted |
+| `TASK` | Decisions altering the active task (e.g., changing excavation method or pausing work) | **Site Agent approval required** |
+| `CROSS_TASK` | Decisions affecting multiple tasks or peer machines (e.g., schedule or zone reassignment) | **Site Agent approval required** |
 
-フロー:
-1. Machine Agent が LocalDecision (scope=TASK, approval_required=true) を送信
-2. Site Agent が approval を判断し、approved=true/false を設定して AgentDialogue で返信
-3. Machine Agent は approved=true を受信するまで該当行動を実行しない
+Approval flow:
+1. Machine Agent sends `LocalDecision(scope=TASK, approval_required=true)`.
+2. Site Agent evaluates the request and replies via `AgentDialogue` with `approved=true` or `approved=false`.
+3. Machine Agent MUST NOT execute the proposed `TASK` or `CROSS_TASK` action until `approved=true` is received.
 
-### DialogueProvenance（出所追跡）
+### `DialogueProvenance` (Origin and Auditability)
 
-すべての DialogueMessage に DialogueProvenance を付与:
-- `agent_id`: 発話元エージェント
-- `model_id`: 使用したモデル（"claude/claude-haiku-4-5", "ollama/phi3:mini", "fake-rule-based" 等）
-- `confidence`: 信頼度 (0.0–1.0)
-- `reasoning_summary`: 生成ロジックの要約
+Every `DialogueMessage` carries a `DialogueProvenance` record:
+- `agent_id`: Originating agent identifier
+- `model_id`: Model identifier (e.g., `"gemini/gemini-2.0-flash"`, `"ollama/phi3:mini"`, `"fake-rule-based"`)
+- `confidence`: Model confidence score (`0.0`–`1.0`)
+- `reasoning_summary`: Concise summary of the generation rationale
 
-これにより、対話の監査・リプレイ・分析が可能になる。
+This metadata enables deterministic auditing, replay, and post-incident attribution of all LLM-generated utterances.
 
 ## Consequences
 
-### 利点
+### Benefits
 
-- **双方向知能**: 機械が受動的スキル実行機からインテリジェントな対話者に進化
-- **段階的自律**: MICRO は即時実行、TASK/CROSS_TASK は承認付きで安全性を維持
-- **監査可能**: Provenance によりすべての対話に出所と信頼度が記録される
-- **モデル安全性**: Advisory only — actuator 非制御の原則により ADR-003 の安全チャネル独立性を維持
-- **研究貢献**: entity-descriptor-grounded 2 層 LLM multi-agent 協調は新規性の核
+- **Bidirectional intelligence**: Elevates Machine Agents from passive skill runners to grounded tactical collaborators.
+- **Graduated autonomy**: `MICRO` decisions avoid round-trip latency while `TASK` and `CROSS_TASK` gates preserve centralized oversight.
+- **Full auditability**: Provenance attaches model identity, confidence, and rationale to every dialogue turn.
+- **Actuator safety preserved**: Strict advisory-only boundaries keep Layer [C] independent in accordance with [ADR-003](003-independent-safety-channel.md).
+- **Grounded multi-agent coordination**: Combines Entity Descriptor state ([ADR-004](004-entity-representation.md)) with structured two-tier LLM dialogue.
 
-### 制約
+### Constraints
 
-- モデルの推論品質はバックエンド・プロンプトに依存 — FakeMachineModel でも基本動作は保証
-- 対話の遅延は TaskGraph 実行のクリティカルパスに影響しうる — MICRO scope で回避可能
-- Site Agent の LLM が対話を解釈できない場合のフォールバックが必要
+- Reasoning quality depends on the configured model backend and prompting; deterministic rule-based fallbacks (`fake-rule-based`) ensure baseline functionality without an LLM.
+- Dialogue round-trips can add latency on critical paths if overused; `MICRO` scope mitigates this for local parameter adjustments.
+- Site Agent implementations must provide deterministic fallback handling when free-text dialogue fields fail validation or parsing.
 
 ## Related
 
-- ADR-001 (revised) — 2 層 LLM アーキテクチャ（本 ADR で具体化）
-- ADR-003 — Safety channel 独立性（Layer [C] の原則）
-- ADR-004 — Entity Descriptor 表現（対話の共有コンテキスト）
-- [dialogue.proto](../../proto/cap/v0/dialogue.proto) — 対話メッセージ定義
-- [safety-boundary.md](../safety-boundary.md) — LLM scope の制限
+- [ADR-001](001-llm-site-agent-only.md) — 3-Layer LLM Architecture
+- [ADR-003](003-independent-safety-channel.md) — Independent Safety Channel (Layer [C] principle)
+- [ADR-004](004-entity-representation.md) — Entity Descriptor Representation (shared dialogue context)
+- [dialogue.proto](../../proto/cap/v0/core/dialogue.proto) — Dialogue message definitions
+- [safety-boundary.md](../safety-boundary.md) — Boundaries on LLM scope

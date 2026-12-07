@@ -17,7 +17,7 @@ option java_package = "io.cap.v0";
 // The legacy HAL takes imperative actions ("start_dig", "swing_to_load")
 // which mutate controller state on every call. When Gemini batches
 // multiple tool calls in one think (a documented pattern), the
-// controller's timer resets repeatedly — visible as the "首ブンブン"
+// controller's timer resets repeatedly — visible as rapid back-and-forth
 // arm oscillation. Idempotent guards in the controller
 // (excavator_controller.py, truck_controller.py) are band-aid
 // compensation for an API that should have been state-declarative

@@ -18,13 +18,13 @@
         "situationReport": {
           "machineId": "excavator-01",
           "taskId": "task-1042",
-          "situationSummary": "土質が予想より硬い。粘土層に到達し、掘削速度が40%低下している。",
+          "situationSummary": "Soil is harder than expected. Reached a clay layer and digging rate has dropped by 40%.",
           "observedFacts": [
             { "key": "soil_type", "value": "clay", "unit": "", "dtype": "string" },
             { "key": "digging_rate_reduction", "value": "0.4", "unit": "ratio", "dtype": "float" },
             { "key": "current_depth_m", "value": "2.1", "unit": "m", "dtype": "float" }
           ],
-          "recommendedAction": "掘削深度を0.3m浅くし、サイクルあたりの掘削量を減らすことを推奨",
+          "recommendedAction": "Recommend reducing excavation depth by 0.3 m to decrease cut volume per cycle",
           "provenance": {
             "agentId": "excavator-01",
             "agentRole": "machine_agent",

@@ -136,7 +136,7 @@ Entity descriptors provide a unified representation model across CAP:
 │                                                                │
 │  Zone entities      Machine entities      Material entities    │
 │  ┌──────────┐       ┌──────────────┐       ┌──────────────┐  │
-│  │ B3区画    │       │ バックホウ1号機│       │ 土砂-B3      │  │
+│  │ Zone B3  │       │ Excavator #1 │       │ Soil-B3      │  │
 │  │ type:zone │       │ type:machine │       │ type:material│  │
 │  │ volume:   │       │ skills: [..] │       │ volume: 50m³ │  │
 │  │  50m³     │       │ mode: AUTO   │       │ density: ..  │  │

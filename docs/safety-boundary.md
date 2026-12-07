@@ -5,89 +5,91 @@ Copyright 2026 CAP Authors
 
 # CAP Safety Boundary
 
-> このドキュメントは、Cooperative Agent Protocol (CAP) における安全境界の設計原則を定義する。
+> This document defines the safety boundary design principles of the Cooperative Agent Protocol (CAP).
 
-## 1. CAP は安全認証対象外
+## 1. CAP Is Outside Functional Safety Certification Scope
 
-CAP プロトコル自体は **安全認証（SIL, PL, ASIL 等）の対象ではない**。CAP はタスクレベルの通信セマンティクスを定義するものであり、緊急停止や衝突回避などの安全機能を提供するものではない。
+The CAP protocol itself is **outside the scope of functional safety certification (SIL, PL, ASIL, etc.)**. CAP specifies task-level coordination and communication semantics; hardware emergency stop and low-level local collision/person-avoidance interlocks are never delegated to CAP messages.
 
-**安全機能は CAP の外側に配置しなければならない。**
+**Life-critical safety interlocks MUST be placed outside the CAP runtime.**
 
-## 2. 独立安全チャネル
+## 2. Independent Safety Channel
 
-安全インターロック（E-stop、ジオフェンス、人検知による停止等）は、CAP ランタイムとは **独立した通信経路・プロセス** で動作する。
+Safety interlocks (physical E-stop, hardware geofencing, human-detection motion inhibit, etc.) operate over **communication paths and processes completely independent** of the CAP runtime ([ADR-003](adr/003-independent-safety-channel.md)):
 
-- CAP ランタイムがクラッシュ・遅延しても、安全チャネルは影響を受けない
-- 安全チャネルは dedicated なハードウェア（Safety PLC / MCU）または独立プロセスで実装する
-- E-stop は物理的な配線レベルで保証する（ソフトウェアのみに依存しない）
+- Even if the CAP runtime crashes, stalls, or suffers network delays, the safety channel remains unaffected.
+- The safety channel is implemented on dedicated hardware (Safety PLC / MCU) and/or an isolated deterministic process.
+- Emergency stop (E-stop) is guaranteed at the physical wiring / relay level rather than relying solely on software.
 
-```
+```text
 ┌─────────────────────────────────────────┐
 │           CAP Runtime (gRPC)            │
 │  WorkOrder / Ack / Progress / Handover  │
 └─────────────────────────────────────────┘
-           ↕ 情報共有のみ（制御権なし）
+           ↕ informational only (no safety-override authority)
 ┌─────────────────────────────────────────┐
-│       Safety Supervisor (独立系統)       │
-│  Geofence / Human Detection / E-stop   │
-│  Motion Inhibit / Safe Stop            │
+│    Safety Supervisor (Independent)      │
+│  Geofence / Human Detection / E-stop    │
+│  Motion Inhibit / Safe Stop             │
 └─────────────────────────────────────────┘
-           ↕ ハードウェアインターロック
+           ↕ hardware interlock
 ┌─────────────────────────────────────────┐
 │       Safety PLC / MCU / Relay          │
-│  物理 E-stop / 油圧カットオフ           │
+│  Physical E-stop / Hydraulic Cutoff     │
 └─────────────────────────────────────────┘
 ```
 
-## 3. LLM は Task レベルのみ
+*(Note: For multi-machine spatial exclusion against untrusted LLM planners, the Custodial Spatial Authority Kernel in [RFC-0004](../rfcs/RFC-0004-authority-kernel.md) interposes a trusted deterministic gate on the command path above the drives while preserving this independent hardware safety channel underneath.)*
 
-LLM/VLM は以下のみを担当する:
+## 3. LLMs Operate Strictly at the Task / Advisory Level
 
-- 自然言語指示の解釈 → GoalSpec への変換
-- TaskGraph / Behavior Tree の生成
-- 再計画と説明生成
+LLMs and VLMs are restricted to:
 
-LLM は以下を **直接制御しない**:
+- Interpreting natural-language objectives into structured `GoalSpec` definitions
+- Generating candidate `TaskGraph` / Behavior Tree plans and advisory situation assessments
+- Replanning and generating human-auditable explanations
 
-- 油圧バルブ / ジョイント角度 / モータトルク
-- 低レイヤのモーションプランニング（100Hz クラスの制御ループ）
-- 安全インターロックの発動・解除
+LLMs NEVER directly control:
 
-## 4. Safety Kernel 分離
+- Hydraulic valves, joint angles, or drive motor torques
+- High-rate motion control loops (100 Hz-class actuator loops)
+- Triggering or clearing hardware safety interlocks
 
-Safety Supervisor は CAP ランタイムおよび LLM planner とは **別プロセス** で動作する。
+## 4. Safety Kernel Separation
 
-| 機能 | 担当 | LLM アクセス |
-|------|------|-------------|
-| ジオフェンス侵入検知 | Safety Supervisor | なし |
-| 人検知 → motion inhibit | Safety Supervisor | なし |
-| 測位精度劣化 → safe stop | Safety Supervisor | なし |
-| E-stop 状態監視 | Safety PLC/MCU | なし |
-| WorkOrder 生成 | Site Agent (LLM) | あり |
-| 再計画 | Site Agent (LLM) | あり |
+The Safety Supervisor runs in a **separate process / controller** isolated from both the CAP runtime and any LLM planner.
 
-## 5. モード遷移
+| Function | Responsible Component | LLM Involvement |
+|----------|-----------------------|-----------------|
+| Geofence breach detection | Safety Supervisor | None |
+| Human detection → motion inhibit | Safety Supervisor | None |
+| Localization degradation → safe stop | Safety Supervisor | None |
+| E-stop circuit monitoring | Safety PLC / MCU | None |
+| `WorkOrder` generation | Site Agent (LLM) | Yes |
+| Task-level replanning | Site Agent (LLM) | Yes |
 
-マシンの動作モードは Safety Supervisor が管轄する。
+## 5. Operating Mode Transitions
 
-```
+Machine operating modes are governed by the deterministic Safety Supervisor:
+
+```text
 MANUAL ←→ TELEOP ←→ SUPERVISED_AUTONOMY ←→ AUTONOMY
                           ↓
                       SAFE_STOP
 ```
 
-- `MANUAL → TELEOP`: オペレータ操作で遷移
-- `TELEOP → SUPERVISED_AUTONOMY`: Safety Supervisor が条件確認後に許可
-- `SUPERVISED_AUTONOMY → AUTONOMY`: 将来拡張（v0 では未使用）
-- `任意 → SAFE_STOP`: Safety Supervisor が一方的に発動可能
-- `SAFE_STOP → MANUAL`: オペレータによる物理リセット後のみ
+- `MANUAL → TELEOP`: Initiated by direct operator action
+- `TELEOP → SUPERVISED_AUTONOMY`: Permitted only after the Safety Supervisor verifies all entry preconditions
+- `SUPERVISED_AUTONOMY → AUTONOMY`: Reserved for future expansion (unused in v0)
+- `Any → SAFE_STOP`: May be triggered unilaterally at any instant by the Safety Supervisor
+- `SAFE_STOP → MANUAL`: Permitted only after physical operator reset and clearance verification
 
-CAP の `ModeCommand` メッセージは **リクエスト** であり、Safety Supervisor がそれを拒否する権限を持つ。
+A CAP `ModeCommand` message is strictly a **request**; the Safety Supervisor retains unconditional authority to reject any mode transition that violates local safety invariants.
 
-## 6. 関連規格
+## 6. Related Standards
 
-- **ISO 17757**: Earth-moving machinery — Autonomous and semi-autonomous machine system safety
-- **ISO 15817**: Earth-moving machinery — Safety requirements for remote operator control
+- **ISO 17757**: Earth-moving machinery and mining — Autonomous and semi-autonomous machine system safety
+- **ISO 15817**: Earth-moving machinery — Safety requirements for remote operator control systems
 - **ISO 19014**: Earth-moving machinery — Functional safety
 
-CAP はこれらの規格に直接準拠するものではないが、これらの規格が要求する安全アーキテクチャと矛盾しない設計を目指す。
+While CAP does not itself constitute compliance with these standards, its separation of coordination from independent deterministic safety channels is designed to align cleanly with the system architectures required by ISO 17757, ISO 15817, and ISO 19014.

@@ -3,7 +3,7 @@ SPDX-License-Identifier: Apache-2.0
 Copyright 2026 CAP Authors
 -->
 
-# ADR-003: Safety Channel は独立系統
+# ADR-003: Independent Safety Channel
 
 ## Status
 
@@ -11,26 +11,26 @@ Accepted
 
 ## Context
 
-建設重機の自律運用において、安全機能（E-stop、ジオフェンス、人検知、motion inhibit）は最も重要な要素である。これらを CAP プロトコルの通信チャネルに依存させることは、以下のリスクを生む:
+In autonomous and semi-autonomous heavy equipment operation, safety functions—emergency stop (E-stop), geofencing, human proximity detection, and motion inhibit—are life-critical. Making these functions depend on the CAP communication channel introduces unacceptable hazards:
 
-- CAP ランタイムのクラッシュ / ハング時に安全機能が停止する
-- ネットワーク遅延 / 切断時に安全応答が遅れる
-- ソフトウェアバグが安全機能に波及する
+- Safety functions could stall if the CAP runtime crashes or hangs.
+- Network latency or link loss could delay safety actuation beyond safe stopping distances.
+- Application-level software defects could propagate into safety interlocks.
 
 ## Decision
 
-**安全インターロックは CAP ランタイムとは独立した系統で実装する。**
+**All safety interlocks MUST be implemented on an independent channel outside the CAP runtime.**
 
-具体的には:
+Specifically:
 
-1. **Safety Supervisor** は CAP ランタイムとは別プロセスで動作する
-2. **E-stop** は物理配線レベルで保証する（ソフトウェア非依存）
-3. **Motion inhibit** は Safety Supervisor → Safety PLC/MCU の直接経路で発動する
-4. CAP の `SafetyEvent` / `HandoverEvent` は **情報伝達** であり、安全動作のトリガーではない
+1. The **Safety Supervisor** runs in a separate process (or dedicated controller) isolated from the CAP runtime.
+2. **E-stop** is guaranteed at the physical wiring / hardware relay level (independent of application software).
+3. **Motion inhibit** acts through a direct Safety Supervisor → Safety PLC/MCU path without traversing CAP.
+4. CAP's `SafetyEvent` and `HandoverEvent` messages are **informational notifications** only—never triggers required to initiate a safety stop.
 
 ## Architecture
 
-```
+```text
   CAP Runtime        Safety Supervisor       Safety PLC/MCU
   ┌──────────┐       ┌──────────────┐       ┌──────────────┐
   │WorkOrder │       │ Geofence     │       │ Physical     │
@@ -38,28 +38,29 @@ Accepted
   │Handover  │       │ Localization │       │ Hydraulic    │
   │SafetyEvt │       │ Mode Control │       │ Cutoff       │
   └──────────┘       └──────────────┘       └──────────────┘
-       ↑ 情報のみ          ↑ 制御権           ↑ ハードウェア
+       ↑ info only         ↑ control auth     ↑ hardware
 ```
 
-- **info**: Safety Supervisor → CAP Runtime への通知（SafetyEvent 送信）。CAP 側は情報として受信するが、安全動作は既に発動済み。
-- **act**: Safety Supervisor → Safety PLC/MCU への直接制御。CAP を経由しない。
+- **info**: Notification from Safety Supervisor → CAP Runtime (`SafetyEvent`). By the time CAP receives the event, the protective safety action has already been executed.
+- **act**: Direct actuation path from Safety Supervisor → Safety PLC/MCU, bypassing CAP completely.
 
 ## Consequences
 
-### 利点
+### Benefits
 
-- **フェイルセーフ**: CAP ランタイムが停止しても安全機能は継続する
-- **ISO 準拠**: ISO 17757 / ISO 19014 が要求する安全アーキテクチャと整合する
-- **認証分離**: 安全系統のみを安全認証の対象にでき、CAP 全体を認証する必要がない
-- **信頼性**: 安全機能のコードベースを最小限に保てる
+- **Fail-safe operation**: Safety interlocks remain active even if the CAP runtime terminates or loses network connectivity.
+- **Standards alignment**: Conforms to the safety architecture separation required by ISO 17757 and ISO 19014.
+- **Certification isolation**: Only the dedicated safety subsystem requires functional safety certification (SIL / PL); the CAP coordination stack remains outside the certified TCB.
+- **Reliability**: Keeps the safety-critical codebase minimal, deterministic, and auditable.
 
-### 制約
+### Constraints
 
-- Safety Supervisor と CAP Runtime の間に情報共有のインターフェースが必要
-- Safety Supervisor の開発・テストは CAP とは別のプロセスで行う必要がある
-- 重機ごとに Safety PLC/MCU のハードウェア設計が必要
+- Requires a clean read/notification boundary between the Safety Supervisor and the CAP Runtime.
+- Safety Supervisor verification and lifecycle management are conducted independently of CAP protocol releases.
+- Each machine platform requires machine-specific Safety PLC/MCU hardware integration.
 
 ## Related
 
-- [safety-boundary.md](../safety-boundary.md) — 安全境界の全体設計
-- ADR-001 — LLM は Site Agent のみ（Machine Agent に LLM を置かないことで安全性を確保）
+- [safety-boundary.md](../safety-boundary.md) — System-wide safety boundary principles
+- [ADR-001](001-llm-site-agent-only.md) — 3-Layer LLM Placement Architecture
+- [RFC-0004](../../rfcs/RFC-0004-authority-kernel.md) — Custodial Spatial Authority Kernel (complements ADR-003 at the multi-machine cell-authority gate boundary)

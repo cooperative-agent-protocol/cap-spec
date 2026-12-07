@@ -13,31 +13,31 @@ Copyright 2026 CAP Authors
 | Status | Draft \| Proposed \| Accepted \| Final \| Rejected \| Withdrawn \| Superseded |
 | Created | YYYY-MM-DD |
 | Last Updated | YYYY-MM-DD |
-| Related ADR | (optional, link to docs/adr/NNN-*.md if applicable) |
+| Related ADR | (optional, link to `docs/adr/NNN-*.md` if applicable) |
 | Related Discussion | (link to GitHub Discussion thread) |
-| Reference Implementation | (link to PR in cap-reference / other repo) |
+| Reference Implementation | (link to PR in `cap-reference` / other repo) |
 | Supersedes | (optional, list RFC numbers this replaces) |
-| Superseded by | (optional, link to successor RFC if Status=Superseded) |
+| Superseded by | (optional, link to successor RFC if `Status = Superseded`) |
 
 ## Summary
 
-One-paragraph summary (3-5 sentences). Aim for "I should be able to predict the rest
-of the RFC after reading just this paragraph."
+One-paragraph summary (3–5 sentences). Aim for: "A reader should be able to predict the rest of the RFC after reading this paragraph alone."
 
 ## Motivation
 
-Why is this change necessary? What problem does it solve? Be concrete:
-- 既存仕様の何が unable / awkward / inconsistent なのか
-- 誰がどんなユースケースで困っているのか
-- この RFC が approve されないと何が起こり続けるのか
+Why is this change necessary? What concrete problem does it solve?
+
+- What is impossible, awkward, or inconsistent in the current specification?
+- Which users, machine roles, or deployment scenarios are affected?
+- What failure mode or technical debt persists if this RFC is not approved?
 
 ## Background
 
-(optional) この RFC を読むのに必要な既存知識を簡潔に。深い説明は別 doc を参照させる。
+(Optional) Concise background concepts needed to read this RFC. Link to existing specifications or ADRs rather than duplicating lengthy exposition.
 
 ## Detailed Design
 
-具体的な変更内容。**ここが RFC の本体**。以下を含む:
+Normative technical specification of the proposed change. **This is the core of the RFC.** Include the applicable subsections below:
 
 ### Proto schema changes
 
@@ -56,7 +56,7 @@ message Foo {
 
 ### State machine changes
 
-(該当する場合) state 遷移図 / matrix を mermaid で書く:
+(If applicable) Provide state transition diagrams or transition matrices using Mermaid (and link any accompanying TLA+ / Z3 / Lean 4 formal models):
 
 ```mermaid
 stateDiagram-v2
@@ -67,49 +67,47 @@ stateDiagram-v2
 
 ### Wire compatibility
 
-- 既存実装 (cap-reference v0.x) は新しい proto を解釈できるか?
-- 古い実装 → 新しい実装の forward compat
-- 新しい実装 → 古い実装の backward compat
-- breaking change の場合: migration path を必須記述
+- Can existing implementations (`cap-reference` v0.x) parse messages produced under the updated proto schema?
+- Forward compatibility (older sender → newer receiver)
+- Backward compatibility (newer sender → older receiver)
+- If introducing a breaking change: specify the mandatory package/version migration path (see ADR-008)
 
 ### Conformance impact
 
-- 既存 conformance Level (1/2/3) のテストは影響を受けるか?
-- 新しいテストが必要か?
+- Are existing conformance tests (Levels 1 / 2 / 3) affected?
+- What new conformance test cases are required?
 
 ### Security impact
 
-- 新しい attack surface はあるか?
-- mTLS / RBAC との相互作用
+- Does the proposal introduce new attack surfaces or trust assumptions?
+- How does it interact with mTLS, RBAC, and spatial authority / safety boundaries?
 
 ### Performance impact
 
-- wire size の増減
-- CPU / memory 影響
+- Wire payload size delta
+- CPU, memory, or latency impact on constrained field hardware
 
 ## Alternatives Considered
 
-検討した他の選択肢と、それぞれを採用しなかった理由。「何もしない (status quo を維持)」
-も必ず alternative として書く。
+Other designs evaluated and why each was rejected. Always include **"Do nothing (maintain the status quo)"** as an explicit baseline alternative.
 
 ## Open Questions
 
-RFC を merge する前に解決しなければならない論点。コミュニティへの問いかけ。
+Unresolved issues that must be settled before merging or promoting the RFC, along with specific questions for community review.
 
 ## Migration Plan
 
-(breaking change の場合) 既存実装が新仕様に migrate するための手順。Deprecation 期間
-(通常 2-minor versions)、wire-compatibility window 等を明記。
+(Required for deprecations or breaking changes) Step-by-step migration procedure for existing implementations, including deprecation windows (typically at least two minor releases) and wire-compatibility guarantees.
 
 ## Rollout Plan
 
-- Reference implementation がいつ landed する見込みか
-- Conformance suite の更新タイミング
-- Documentation 更新
+- Expected timeline for landing the reference implementation
+- Conformance suite update schedule
+- Specification and documentation updates
 
 ## References
 
-- 関連する既存 ADR / RFC
-- 外部 standards (ISO / VDA 等)
-- 学術論文
-- 他の OSS プロトコルでの類似事例
+- Related CAP ADRs and RFCs
+- External standards (ISO, VDA, OPC UA, etc.)
+- Academic papers and formal verification artifacts
+- Comparable designs in other open protocols

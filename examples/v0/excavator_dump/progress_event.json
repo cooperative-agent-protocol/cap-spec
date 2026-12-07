@@ -13,7 +13,7 @@
     "taskId": "task-1042",
     "state": "TASK_STATE_RUNNING",
     "completionRatio": 0.6,
-    "summary": "掘削 4.8m³ / 8.0m³ 完了、サイクル 4/7",
+    "summary": "Excavated 4.8 m³ / 8.0 m³ completed, cycle 4/7",
     "currentZone": {
       "mapId": "site-a",
       "zoneId": "B3-cell-14",

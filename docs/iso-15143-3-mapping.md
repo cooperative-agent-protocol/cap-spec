@@ -63,8 +63,8 @@ post-v1.0 community repo) will offer:
 
 ## Liaison status
 
-- **JCMA** (日本建設機械施工協会) — primary outreach (planned via 全先生 network).
-- **JISC** (日本産業標準調査会) — liaison inquiry path to ISO TC127/SC3.
+- **JCMA** (Japan Construction Machinery and Construction Association) — primary domestic industry outreach.
+- **JISC** (Japanese Industrial Standards Committee) — national liaison inquiry path to ISO TC127/SC3.
 - **ISO TC127/SC3** — formal liaison after at least one OEM co-sponsors.
 
 ## References
