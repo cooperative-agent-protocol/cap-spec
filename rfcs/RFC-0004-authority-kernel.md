@@ -16,7 +16,7 @@ Copyright 2026 CAP Authors
 | Related ADR | ADR-003 (independent safety channel), ADR-007 (formal verification), ADR-008 (versioning: v0 is additive-only) |
 | Related RFC | RFC-0003 (occupancy-gated reservation; see "Relationship to RFC-0003" below) |
 | Related Discussion | (TBD) |
-| Reference Implementation | `proto/cap/v0/core/authority.proto` (`CapFrame.authority`); formal model `formal/smt/authority_inductive.py`, `formal/smt/authority_explore.py`; `cap-reference` `python/cap_sdk/authority/` (`kernel.py`, `node.py`, `cells.py`, `clock.py`, `journal.py`, `codec.py`) and `python/tests/authority/` |
+| Reference Implementation | `proto/cap/v0/core/authority.proto` (`CapFrame.authority`); formal model `formal/smt/authority_inductive.py`, `formal/smt/authority_explore.py`; `cap-reference` `python/cap_sdk/authority/` (`kernel.py`, `node.py`, `cells.py`, `clock.py`, `journal.py`, `codec.py`, `sieve.py`, `witness.py`) and `python/tests/authority/` |
 
 ## Summary
 
@@ -97,6 +97,13 @@ All timestamps are integers in milliseconds. Deployment configuration fixes the 
 - Consequently, post-freeze absence is a **monotonic (stable) property**: witnesses may arrive late, twice, out of order, or be combined across multiple observers. What is compared against the freeze horizon is the **oldest measurement time** `since_ms`, never arrival time.
 - An observer reads its local clock, together with that clock's `timeline`, *before* acquiring the sensor frame, and hands that reading on with what it saw. A gate converts the reading to the arbiter's timeline (Section 5); if the reading is not of the gate's current timeline (the host was suspended after the observation), or it lies too far in the past to be converted within `eps`, no witness is sent.
 - A machine still braking in front of an apparently empty cell proves nothing: the `brake` term in the freeze horizon is essential (removing it yields a collision in five steps of the model).
+
+#### 4.1 Discharging A2 via shape-pose sieve certificates and active witness planning
+
+Assumption A2 requires that an accepted `AuthorityWitness` report a machine absent from cell `c` only when no feasible physical pose of that machine can touch `c`. The reference SDK provides two purely geometric/planning modules above the kernel to discharge A2 from post-freeze free-space ray segments without trusting object detectors or planner assertions:
+
+- **Shape-pose sieve certificate** (`cap_sdk.authority.sieve`): Given a discretized rigid or multi-part machine shape inflated for discretization pitch, yaw-bin width, attitude tilt, and ground tolerance into conservative inner solid slabs (`Inner`) and outer/sweep envelopes (`Outer`), plus a state-based grow-only CRDT counter of free-ray voxel traversals measured at or after the peer's freeze horizon (`Evidence`), 2D/3D FFT cross-correlations eliminate every discretized pose whose inner solid is pierced by at least `thr` distinct free rays and mark cell `c` certified iff no surviving pose's outer/sweep envelope intersects `c` (including all sub-voxels when the sieve runs on a finer sub-grid of the authority grid). Under bounded independent per-ray false-free rate $p_{\mathrm{err}}$, `required_distinct_rays` selects the multi-ray threshold bounding mission-wide false-clearance probability below a specified risk budget $\delta$.
+- **Refusal-driven active witness planning** (`cap_sdk.authority.witness`): When requested goal cells remain uncertified because terrain or obstacles occlude a silent peer's frozen region, adjoint 2D FFT correlations over the blocked goal cells identify the surviving culprit poses and produce a 3D/2D witness-importance field ranking which unobserved voxels eliminate the most culprit poses when pierced by a free ray. Monotone submodular greedy selection (`plan_active_witness`) then chooses safe observer viewpoints—inside the requesting machine's or a cooperating peer's currently held authority cells—to acquire the missing post-freeze sight and unbind the blocked cells via `AuthorityWitness`.
 
 ### 5. Monotonic timelines and clock-offset measurement
 
@@ -215,5 +222,4 @@ Proposed additions to `cap-conformance`: refusing a request for a cell in which 
 ## Unresolved questions
 
 - **Liveness and peer-commitment policy RFC**: Fair ordering, deadlock resolution, and registering peer commitments above the safety kernel.
-- **Normative sensor/geometry specification for A2 (Sieve certificates)**: Deriving `AuthorityWitness` soundness from 3D ray-pass counts and rigid/articulated machine geometry.
-- **3D articulated arm envelopes**, **unbounded-tail localization distributions**, and **replicated arbiters**.
+- **Continuous-kinematic 3D arm envelopes**, **unbounded-tail localization distributions**, and **replicated arbiters** (beyond the conservative multi-part slab sieve in `cap_sdk.authority.sieve`).
