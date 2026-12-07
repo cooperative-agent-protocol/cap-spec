@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 CAP Authors
+#
+# Automated formal verification of RFC-0004 (Authority Kernel, Sieve Certificate, and Real-Time / Progress Obligations):
+# 1. Z3 Bernays-Schoenfinkel unbounded inductive safety proof (`formal/smt/authority_inductive.py`)
+# 2. Z3 real-time / clock-drift & small-fleet progress checker (`formal/smt/authority_timed.py`)
+# 3. Zero-dependency Lean 4 kernel mechanization (`formal/lean`, zero `sorry`)
+
+name: formal-authority
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "formal/smt/**"
+      - "formal/lean/**"
+      - "rfcs/RFC-0004-authority-kernel.md"
+      - ".github/workflows/formal-authority.yml"
+  pull_request:
+    paths:
+      - "formal/smt/**"
+      - "formal/lean/**"
+      - "rfcs/RFC-0004-authority-kernel.md"
+      - ".github/workflows/formal-authority.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  smt-and-lean4:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Z3 solver
+        run: sudo apt-get update && sudo apt-get install -y z3
+
+      - name: Run Z3 unbounded inductive safety and timed/progress proofs
+        run: |
+          python3 formal/smt/authority_inductive.py
+          python3 formal/smt/authority_timed.py
+
+      - name: Install Lean 4 via elan and build mechanized proofs
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --no-modify-path --default-toolchain none
+          export PATH="$HOME/.elan/bin:$PATH"
+          cd formal/lean
+          lake build
+          ! grep -rn '\bsorry\b' CapAuthority.lean CapAuthority/

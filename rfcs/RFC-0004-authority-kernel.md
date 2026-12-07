@@ -16,7 +16,7 @@ Copyright 2026 CAP Authors
 | Related ADR | ADR-003 (independent safety channel), ADR-007 (formal verification), ADR-008 (versioning: v0 is additive-only) |
 | Related RFC | RFC-0003 (occupancy-gated reservation; see "Relationship to RFC-0003" below) |
 | Related Discussion | (TBD) |
-| Reference Implementation | `proto/cap/v0/core/authority.proto` (`CapFrame.authority`); formal model `formal/smt/authority_inductive.py`, `formal/smt/authority_explore.py`; `cap-reference` `python/cap_sdk/authority/` (`kernel.py`, `node.py`, `cells.py`, `clock.py`, `journal.py`, `codec.py`, `sieve.py`, `witness.py`) and `python/tests/authority/` |
+| Reference Implementation | `proto/cap/v0/core/authority.proto` (`CapFrame.authority`); formal models `formal/smt/authority_inductive.py`, `formal/smt/authority_explore.py`, `formal/smt/authority_timed.py`, and Lean 4 mechanization `formal/lean/`; `cap-reference` `python/cap_sdk/authority/` (`kernel.py`, `node.py`, `cells.py`, `clock.py`, `journal.py`, `codec.py`, `sieve.py`, `witness.py`) and `python/tests/authority/` |
 
 ## Summary
 
@@ -187,6 +187,8 @@ Additive extension (`proto/cap/v0/core/authority.proto` + field `AuthorityFrame 
 
 - **Unbounded SMT proof**: `Init => Inv` and all $21 \times 12 = 252$ step obligations `Inv & Action => Inv'` are proved UNSAT (negation) in Z3 within the decidable Bernays–Schönfinkel class. Dropping each of the 15 core guard clauses individually breaks inductiveness.
 - **Exhaustive small-instance exploration** (`formal/smt/authority_explore.py`): Executing the exact same transition table on 2 machines, 1 cell, and 2 grant IDs explores 467,048 reachable states with all 21 actions firing and 0 invariant violations; dropping any of the 15 guards yields a concrete S1 collision trace in 1–14 steps.
+- **Lean 4 kernel mechanization** (`formal/lean/`): Zero-dependency, `sorry`-free Lean 4 (`CapAuthority`) proofs of (i) unbounded-fleet safety `reachable_safe` across all 21 transitions and Impossibility Theorem T2 (`CapAuthority/Kernel.lean`), (ii) Shape-Pose Sieve soundness, CRDT monotonicity, and tightness discharging A2 (`CapAuthority/Sieve.lean`), and (iii) symmetric RTT probe offset bounds, gate `expiry - eps` cutoff (A4), witness freeze horizon `bound + brake + eps`, and post-restart waits (`CapAuthority/Timed.lean`).
+- **Real-time clock-drift & small-fleet progress verification** (`formal/smt/authority_timed.py`): Proves continuous/integer clock-drift obligations in Z3 (catching all 6 margin-removal mutations) and exhaustively model-checks prefix-ordered corridor contention and occluded silent-peer active-witness recovery for deadlock freedom and 100% finite-step progress.
 
 ## Reference implementation and conformance
 

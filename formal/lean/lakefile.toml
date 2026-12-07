@@ -1,0 +1,6 @@
+name = "cap-authority"
+version = "0.1.0"
+defaultTargets = ["CapAuthority"]
+
+[[lean_lib]]
+name = "CapAuthority"
