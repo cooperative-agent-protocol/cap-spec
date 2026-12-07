@@ -1,0 +1,209 @@
+// Copyright 2026 CAP Authors
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+package cap.v0.core;
+
+option java_multiple_files = true;
+option java_package = "io.cap.v0";
+
+// ─── Authority for space (RFC-0004) ──────────────────────────────────
+//
+// The messages of the authority kernel: an arbiter at the site binds cells of
+// the ground to machines before any authority leaves it, and a gate at each
+// machine lets its drives act only on authority it holds. A cell is unbound
+// only on evidence: the gate's own statement that it is out and holds nothing
+// (AuthorityAttestation), or anybody's sight of the machine's absence after it
+// has come to rest (AuthorityWitness). The rules, and the proof that no two
+// incompatible machines' stopping envelopes ever share a cell whatever is
+// lost, repeated, delayed or restarted, are RFC-0004 and
+// formal/smt/authority_inductive.py.
+//
+// Cells. The site is divided into cells that both sides number alike (the
+// site's configuration; AuthorityFrame.config is its fingerprint).
+//
+// Time. Every time below is a whole number of milliseconds read off ONE
+// clock, the arbiter's, which AuthorityFrame.timeline names. That clock need
+// not show the time of day and is never set: it only runs. A gate measures
+// how far its own clock is from it (AuthorityClockProbe / AuthorityClockReply)
+// and converts each time it reads or writes; a time it cannot convert to
+// within the site's bound makes the message one that was lost.
+
+// One message of the authority kernel, in CapFrame.authority.
+message AuthorityFrame {
+  // Fingerprint of the site's authority configuration (the cells, the roster,
+  // the time bounds). A receiver configured otherwise treats the message as
+  // lost.
+  string config = 1;
+
+  // The clock that the times in this message are read off: one start of the
+  // arbiter's computer.
+  string timeline = 2;
+
+  // Who the message is for: a machine's id, or empty for the arbiter. A
+  // message that reaches anyone else is dropped.
+  string to_id = 3;
+
+  oneof body {
+    // arbiter -> gate
+    AuthorityGrant        grant         = 10;
+    AuthorityRefusal      refusal       = 11;
+    AuthorityBound        bound         = 12;
+    AuthorityRegisterCall register_call = 13;
+    AuthorityRenewed      renewed       = 14;
+    AuthorityClockReply   clock_reply   = 15;
+
+    // gate -> arbiter
+    AuthorityRequest      request       = 20;
+    AuthorityAttestation  attestation   = 21;
+    AuthorityWitness      witness       = 22;
+    AuthorityRegister     register      = 23;
+    AuthorityLost         lost          = 24;
+    AuthorityClockProbe   clock_probe   = 25;
+  }
+}
+
+// A grant's name: the arbiter's epoch (a restart without its journal begins a
+// new one) and its count of grants. Never used twice. A gate takes no grant
+// of an epoch earlier than the latest it has heard of.
+message AuthorityGrantId {
+  uint64 epoch  = 1;
+  uint64 number = 2;
+}
+
+// The number of a gate's last attestation for a cell. Attestations are
+// numbered within an epoch: a gate that hears of a later epoch drops what it
+// holds and starts its numbers again.
+message AuthorityCellNumber {
+  uint32 cell   = 1;
+  uint64 number = 2;
+}
+
+// A planner asks for cells, through its gate: `cells`, which its machine's
+// stopping envelope touches, and `ahead`, the cells of the way it means to
+// go, nearest first. The arbiter grants the cells of `cells` that no
+// incompatible machine is bound in, and those of `ahead` in their order up to
+// the first that one is bound in: a machine that waits then holds no more
+// than it can drive into. It says who is in the way of the rest
+// (AuthorityRefusal).
+message AuthorityRequest {
+  uint64 request = 1;            // the sender's own count, echoed in a refusal
+  repeated uint32 cells   = 2;
+  repeated uint32 ahead   = 3;
+  uint32          life_ms = 4;   // how long the authority is asked for
+  // For the cells asked for: the numbers of the gate's attestations in
+  // `epoch`, said again. The arbiter acts on them as on an attestation before
+  // it answers, so that an attestation that was lost cannot leave every later
+  // grant for its cell one that the gate must take for issued before it.
+  uint64 epoch = 5;
+  repeated AuthorityCellNumber said = 6;
+}
+
+// Authority to be in the cells of `seen` until `expiry_ms`. For each cell the
+// grant names the number of the gate's last attestation that the arbiter had
+// acted on when it issued the grant; the gate accepts the grant for a cell
+// only if that is the number of its own last attestation for it.
+message AuthorityGrant {
+  AuthorityGrantId id        = 1;
+  int64            expiry_ms = 2;
+  repeated AuthorityCellNumber seen = 3;
+}
+
+// Why the arbiter did not grant: per cell, the machines in the way. A refusal
+// takes nothing away and gives nothing; it is for the planner, and for a
+// sensor that may show one of those machines gone.
+message AuthorityRefusal {
+  uint64 request = 1;   // AuthorityRequest.request
+  string why     = 2;
+  repeated AuthorityBlockers blockers = 3;
+}
+
+message AuthorityBlockers {
+  uint32 cell = 1;
+  repeated string machine_ids = 2;
+}
+
+// "My stopping envelope is outside these cells and I hold nothing for them":
+// the gate's own statement, numbered per cell. Whatever the arbiter issued
+// before it acts on the statement is void at the gate.
+message AuthorityAttestation {
+  string machine_id = 1;
+  uint64 epoch      = 2;
+  repeated AuthorityCellNumber said = 3;
+}
+
+// A sensor has shown no body of `machine_id` in these cells, by rays that
+// were all measured at or after `since_ms`. The arbiter unbinds the machine
+// from a cell if that is at least the brake time after everything it has
+// issued the machine for the cell has ended: the machine had come to rest
+// for the cell, so it cannot have come back since without a grant, and a
+// grant would have moved that end past the sight. One look, by anyone, used
+// at any later time, is enough.
+message AuthorityWitness {
+  string machine_id = 1;
+  repeated uint32 cells = 2;
+  int64  since_ms   = 3;
+}
+
+// The cells the arbiter has the receiving machine bound in, said every few
+// seconds. What the gate holds no grant for and its machine does not stand
+// in, it gives back: a release that was lost is thereby made again, and a
+// machine that the arbiter had to presume everywhere says where it is not.
+message AuthorityBound {
+  uint64 epoch = 1;
+  repeated uint32 cells = 2;
+}
+
+// After a restart without its journal the arbiter asks every gate where its
+// machine stands, once every grant of before has ended, and again until the
+// gate answers or its time to answer is over (the machine is then bound in
+// every cell).
+message AuthorityRegisterCall {
+  uint64 epoch = 1;
+}
+
+// A gate's answer to AuthorityRegisterCall: the cells that its machine's
+// stopping envelope touches. `epoch` is the gate's own: an arbiter with an
+// earlier one learns from it that its number is not new, and begins a later
+// one.
+message AuthorityRegister {
+  string machine_id = 1;
+  uint64 epoch      = 2;
+  repeated uint32 cells = 3;
+}
+
+// A gate that starts without what it kept (the numbers of its attestations)
+// says so, and acts on nothing until the arbiter has begun a new epoch for
+// it: what its predecessor said or was given must not meet what it will say
+// or be given. `nonce` names this start of the gate.
+message AuthorityLost {
+  string machine_id = 1;
+  uint64 nonce      = 2;
+}
+
+// The arbiter's answer: `epoch` began after the gate said it had lost what
+// it kept (as after the arbiter's own journal is lost: the site is closed
+// until every earlier grant has ended, and every gate is asked where its
+// machine stands). The gate enters it, and so takes nothing earlier.
+message AuthorityRenewed {
+  uint64 nonce = 1;
+  uint64 epoch = 2;
+}
+
+// A reading of the sender's own clock, to be answered at once.
+message AuthorityClockProbe {
+  uint64 probe   = 1;
+  int64  sent_ms = 2;   // the gate's clock
+}
+
+// The arbiter's clock (AuthorityFrame.timeline) when the probe arrived and
+// when this reply left. With the gate's own readings at both ends the gate
+// bounds the difference of the two clocks by half the time the pair was on
+// its way.
+message AuthorityClockReply {
+  uint64 probe       = 1;
+  int64  sent_ms     = 2;   // echoed
+  int64  received_ms = 3;
+  int64  replied_ms  = 4;
+}

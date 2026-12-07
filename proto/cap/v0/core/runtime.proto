@@ -13,6 +13,7 @@ import "cap/v0/core/error.proto";
 import "cap/v0/core/entity.proto";
 import "cap/v0/core/dialogue.proto";
 import "cap/v0/core/mean_field.proto";
+import "cap/v0/core/authority.proto";
 
 option java_multiple_files = true;
 option java_package = "io.cap.v0";
@@ -57,6 +58,9 @@ message CapFrame {
 
     // Error
     CapError           cap_error           = 50;
+
+    // Authority for space (RFC-0004): arbiter <-> gate
+    AuthorityFrame     authority           = 60;
   }
 }
 
