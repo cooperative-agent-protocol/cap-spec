@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cap-proto"
+version = "0.2.0"
+description = "Generated Protocol Buffers and gRPC Python bindings for the Cooperative Agent Protocol (CAP)"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+authors = [
+    { name = "CAP Authors" },
+]
+dependencies = [
+    "grpcio>=1.70.0",
+    "protobuf>=7.35.0,<8",
+]
+
+[project.urls]
+Repository = "https://github.com/cooperative-agent-protocol/cap-spec"
+
+[tool.hatch.build.targets.wheel]
+packages = ["cap"]

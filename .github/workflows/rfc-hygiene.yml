@@ -1,0 +1,34 @@
+name: RFC & Formal English Hygiene
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  english-hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify English-only text in proto, rfcs, and formal proofs
+        run: |
+          python3 - << 'PY'
+          import re, sys
+          from pathlib import Path
+
+          cjk = re.compile(r"[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f]")
+          bad = []
+          for folder in ("proto", "rfcs", "formal"):
+              for p in sorted(Path(folder).rglob("*")):
+                  if not p.is_file() or ".lake" in p.parts or "__pycache__" in p.parts:
+                      continue
+                  try:
+                      text = p.read_text(encoding="utf-8")
+                  except Exception:
+                      continue
+                  if cjk.search(text):
+                      bad.append(p.as_posix())
+          if bad:
+              sys.exit(f"Non-English CJK characters found in: {bad}")
+          print("English hygiene check passed.")
+          PY
