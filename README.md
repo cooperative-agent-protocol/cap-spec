@@ -36,6 +36,7 @@ proto/cap/v0/
 ├── error.proto          # 構造化エラー (CapError, ErrorDomain, 15+ エラーコード)
 ├── entity.proto            # Entity Descriptors (EntityDescriptor, EntityManager)
 ├── dialogue.proto       # エージェント対話 (SituationReport, LocalDecision, PlanProposal)
+├── authority.proto      # Authority over space (RFC-0004: grants, attestations and witnesses between the arbiter and the gates)
 └── runtime.proto        # CapFrame envelope + CapRuntimeService gRPC
 ```
 
@@ -51,6 +52,7 @@ proto/cap/v0/
 | `HandoverEvent` | Machine → Site | 遠隔操作への切替要求 |
 | `ModeCommand` | Site → Machine | 運転モード変更指示 |
 | `ReservationRequest/Status` | Both | 共有リソースの予約・競合管理 |
+| `AuthorityFrame` | Both | Authority over space (RFC-0004): the grants, attestations and witnesses that decide which machine may be in which cell |
 | `AgentDialogue` | Both | エージェント間対話（状況報告、判断提案） |
 | `EntityStateUpdate` | Machine → Site | Entity Descriptor 状態の動的更新 |
 | `CapError` | Both | 構造化エラー応答 |
@@ -83,6 +85,12 @@ proto/cap/v0/
 - **CAPCoordination**: multi-machine deadlock-free, no double-grant
 
 検証結果: [formal/tla/RESULTS.md](formal/tla/RESULTS.md)
+
+Proofs for any number of machines (Z3): [formal/smt/](formal/smt/)
+
+- **Authority kernel** ([RFC-0004](rfcs/RFC-0004-authority-kernel.md)): no two incompatible machines' stopping envelopes
+  are ever in one cell, proved as an inductive invariant for any number of machines, cells and grants
+  (`authority_inductive.py`, 252 obligations). `authority_explore.py` runs the same model on a small instance.
 
 ## Architecture Decision Records
 

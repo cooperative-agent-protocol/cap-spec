@@ -13,6 +13,12 @@ per [ADR-008](docs/adr/008-versioning.md).
 ## [Unreleased]
 
 ### Added
+- RFC-0004 (proposed): the authority kernel - an arbiter at the site that binds cells of the ground to machines before
+  any authority leaves it and unbinds them only on evidence (the gate's own numbered attestation, or anybody's timed
+  sight of the machine's absence after it has come to rest), a gate at each machine between its planner and its
+  drives, epochs for a lost journal, and clocks that are measured, not set. `proto/cap/v0/core/authority.proto`
+  (`CapFrame.authority`, additive); formal model `formal/smt/authority_inductive.py` (an inductive invariant for any
+  number of machines, cells and grants: 252 obligations) and `formal/smt/authority_explore.py`.
 - RFC-0003 (proposed): occupancy-gated reservation - entry permits timed from the request's send, custody of a
   former holder until its vacancy is confirmed, expiry only when no permit is counted, the restart rule for a lost
   journal, the notice of a grant ended by another's act, and the requirements on a machine's entry gate. No proto
