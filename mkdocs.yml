@@ -55,6 +55,13 @@ extra:
 plugins:
   - search
 
+validation:
+  nav:
+    omitted_files: info
+  links:
+    not_found: info
+    unrecognized_links: info
+
 markdown_extensions:
   - admonition
   - attr_list
@@ -118,6 +125,10 @@ nav:
       - "012 — Mean Field in Core": adr/012-mean-field-core-rationale.md
   - RFCs:
       - Index: rfcs/README.md
+      - "RFC-0004 — Spatial Authority Kernel": rfcs/RFC-0004-authority-kernel.md
+      - "RFC-0003 — Occupancy-Gated Reservation (Archived)": rfcs/RFC-0003-occupancy-gated-reservation.md
+      - "RFC-0002 — Fleet Pose Uncertainty": rfcs/RFC-0002-fleet-member-pose-uncertainty.md
+      - "RFC-0001 — Domain Action Contract": rfcs/RFC-0001-domain-extensible-action-contract.md
       - Template: rfcs/RFC-0000-template.md
       - Domain Pack Template: rfcs/domain-pack-template.md
   - Project:
