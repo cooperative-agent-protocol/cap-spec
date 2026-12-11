@@ -18,6 +18,7 @@ lint:
 # Generate code for all targets (Python, C++, TypeScript, C#).
 gen:
 	buf generate
+	cp packaging/python/pyproject.toml gen/python/pyproject.toml
 
 # Check for breaking changes against the main branch.
 breaking:
