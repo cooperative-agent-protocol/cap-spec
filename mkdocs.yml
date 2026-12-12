@@ -123,6 +123,7 @@ nav:
       - "010 — Observability": adr/010-observability.md
       - "011 — Domain Pack Architecture": adr/011-domain-pack-architecture.md
       - "012 — Mean Field in Core": adr/012-mean-field-core-rationale.md
+      - "013 — Domain-Agnostic Core & Provider-Neutral Harness": adr/013-domain-agnostic-core-and-provider-neutral-harness.md
   - RFCs:
       - Index: rfcs/README.md
       - "RFC-0004 — Spatial Authority Kernel": rfcs/RFC-0004-authority-kernel.md

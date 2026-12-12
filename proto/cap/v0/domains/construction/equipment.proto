@@ -117,3 +117,76 @@ message CraneAttributes {
   double max_lift_capacity_kg = 1;
   double max_reach_m          = 2;
 }
+
+
+// ─── Canonical Construction Kinematics & Cycle Envelopes (ADR-013) ───
+//
+// Canonical home for construction-specific arm/bed/blade/drum kinematics,
+// phase choreography, and earthmoving cycle timings packed into
+// ``cap.v0.core.MachineSpec.domain_equipment`` (``google.protobuf.Any``).
+
+message ExcavatorWorkEnvelope {
+  ExcavatorSubtype subtype              = 1;
+  optional double  boom_length_m        = 2;
+  optional double  arm_length_m         = 3;
+  optional double  bucket_link_length_m = 4;
+  optional double  max_dig_depth_m      = 5;
+  optional double  max_dump_height_m    = 6;
+  optional double  bucket_capacity_m3   = 7;
+  optional double  max_reach_m          = 8;
+  optional double  swing_radius_m       = 9;
+  bool             quick_coupler        = 10;
+  repeated string  attachments          = 11;
+}
+
+message HaulerBedEnvelope {
+  HaulerSubtype   subtype                = 1;
+  optional double payload_capacity_m3    = 2;
+  optional double payload_capacity_kg    = 3;
+  optional double bed_pivot_x_m          = 4;
+  optional double bed_pivot_z_m          = 5;
+  optional double bed_length_m           = 6;
+  bool            has_tailgate           = 7;
+  optional double max_loaded_speed_mps   = 8;
+  optional double max_unloaded_speed_mps = 9;
+}
+
+message DozerBladeEnvelope {
+  DozerSubtype    subtype            = 1;
+  optional double blade_width_m      = 2;
+  optional double blade_height_m     = 3;
+  optional double blade_capacity_m3  = 4;
+  bool            has_ripper         = 5;
+}
+
+message RollerDrumEnvelope {
+  RollerSubtype   subtype            = 1;
+  optional double drum_width_m       = 2;
+  optional double static_linear_load = 3;
+  bool            vibration_enabled  = 4;
+}
+
+message ConstructionArmPhasePose {
+  map<string, double> joints = 1;
+}
+
+message EarthmovingCycleTimings {
+  double dig_duration_sec     = 1;
+  double swing_duration_sec   = 2;
+  double loading_duration_sec = 3;
+  double dump_duration_sec    = 4;
+}
+
+message ConstructionWorkEnvelope {
+  oneof equipment {
+    ExcavatorWorkEnvelope excavator = 1;
+    HaulerBedEnvelope     hauler    = 2;
+    DozerBladeEnvelope    dozer     = 3;
+    RollerDrumEnvelope    roller    = 4;
+    GraderAttributes      grader    = 5;
+    LoaderAttributes      loader    = 6;
+    CraneAttributes       crane     = 7;
+  }
+  map<string, ConstructionArmPhasePose> arm_phases = 10;
+  EarthmovingCycleTimings               timings    = 11;
+}

@@ -8,6 +8,8 @@ plugins:
   # the protobuf gencode/runtime version guarantee requires gencode <= runtime)
   - remote: buf.build/protocolbuffers/python:v35.0
     out: gen/python
+  - remote: buf.build/protocolbuffers/pyi:v35.0
+    out: gen/python
   # Python gRPC
   - remote: buf.build/grpc/python
     out: gen/python

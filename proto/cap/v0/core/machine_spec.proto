@@ -12,6 +12,7 @@ package cap.v0.core;
 
 import "cap/v0/core/common.proto";
 import "cap/v0/core/skill.proto";
+import "google/protobuf/any.proto";
 
 option java_multiple_files = true;
 option java_package = "io.cap.v0";
@@ -166,17 +167,19 @@ message MachineSpec {
   MachineType machine_type = 2;
 
   // Simulator-side namespace / ROS topic root, e.g. "zx120".
-  // Historically also used as the de-facto machine id; surfaced
-  // explicitly so callers don't have to guess.
-  string unity_namespace = 3;
+  // Deprecated per ADR-013 in favor of ``runtime_namespace`` (field 17);
+  // preserved on the wire for v0 backward compatibility.
+  string unity_namespace = 3 [deprecated = true];
 
   // ── Mobility / geometry / capabilities ─────────────────────────
 
   MobilityLimits mobility       = 4;
   BodyGeometry body             = 5;
   MobilityGeometry geometry     = 6;
-  ExcavatorEnvelope excavator   = 7;  // unset for trucks
-  DumpTruckEnvelope dump_truck  = 8;  // unset for excavators
+  // Deprecated in Core per ADR-013: pack ``cap.v0.domains.construction.ConstructionWorkEnvelope``
+  // into ``domain_equipment`` (field 15) instead. Preserved for v0 wire compatibility.
+  ExcavatorEnvelope excavator   = 7 [deprecated = true];
+  DumpTruckEnvelope dump_truck  = 8 [deprecated = true];
 
   // ── Special capabilities (cached one-bit answers) ──────────────
 
@@ -188,16 +191,29 @@ message MachineSpec {
   // URDF joint name → ROS topic suffix.
   map<string, string> joint_topic_map = 11;
 
-  // Excavator arm phase choreography: phase name → joint poses.
-  // Empty for trucks.
-  map<string, ArmPhasePose> arm_phases = 12;
+  // Deprecated in Core per ADR-013: prefer ``ConstructionWorkEnvelope.arm_phases`` in ``domain_equipment``.
+  map<string, ArmPhasePose> arm_phases = 12 [deprecated = true];
 
   // Skill IR — machine-agnostic skill definitions for this model.
   repeated SkillDefinition skill_definitions = 13;
 
   // ── Cycle timings (seconds) ────────────────────────────────────
 
-  CycleTimings timings = 14;
+  // Deprecated in Core per ADR-013: prefer ``ConstructionWorkEnvelope.timings`` in ``domain_equipment``.
+  CycleTimings timings = 14 [deprecated = true];
+
+  // ── Domain-neutral extension slots (ADR-013) ───────────────────
+
+  // Domain-pack equipment descriptor (e.g., ``cap.v0.domains.construction.ConstructionWorkEnvelope``,
+  // agricultural implement envelope, intralogistics lift-deck descriptor).
+  google.protobuf.Any domain_equipment = 15;
+
+  // Lightweight domain-neutral scalar attachment metrics (e.g., "max_reach_m", "tool_capacity_m3").
+  map<string, double> attachment_parameters = 16;
+
+  // Middleware / runtime namespace (ROS 2 namespace, DDS partition, or fleet topic prefix),
+  // superseding the simulator-specific ``unity_namespace`` field.
+  string runtime_namespace = 17;
 }
 
 
